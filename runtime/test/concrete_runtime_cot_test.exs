@@ -141,6 +141,13 @@ defmodule ConcreteRuntime.CotTest do
     assert obj.did in dids
     assert genesis.g_did in dids
 
+    from_d5 =
+      graph.edges
+      |> Enum.filter(&(&1.from == introduced.d5_did))
+      |> Enum.map(& &1.to)
+
+    assert obj.did in from_d5
+
     d4_node = Enum.find(graph.nodes, &(&1.did == genesis.d4_did))
     assert d4_node
     assert d4_node.kind == "data"
@@ -155,6 +162,55 @@ defmodule ConcreteRuntime.CotTest do
     {:ok, d4_helen} = ConcreteRuntime.DataObjects.get(helen, genesis.d4_did)
     refute Map.get(d4_helen, :marker, false)
     assert d4_helen.payload["pairs"]
+  end
+
+  test "W2 link_dids records every chosen target and still auto-links D5", %{
+    helen: helen,
+    genesis: genesis
+  } do
+    alice = TestKit.alice_attrs()
+
+    {:ok, introduced} =
+      ConcreteRuntime.Workspaces.introduce_user(helen, %{
+        username: alice.username,
+        public_key: alice.public_key
+      })
+
+    :ok = ConcreteRuntime.Workspaces.logout(helen)
+
+    {:ok, _} =
+      ConcreteRuntime.Workspaces.login(%{
+        username: "Alice",
+        pin: introduced.pin,
+        private_key: alice.private_key
+      })
+
+    assert {:ok, first} =
+             ConcreteRuntime.Workspaces.write_info(alice.public_key, %{
+               text: "first",
+               readers: ["Alice"],
+               writers: ["Alice"]
+             })
+
+    assert {:ok, second} =
+             ConcreteRuntime.Workspaces.write_info(alice.public_key, %{
+               text: "second",
+               readers: ["Alice"],
+               writers: ["Alice"],
+               link_dids: [genesis.g_did, first.did, introduced.d5_did, ""]
+             })
+
+    {:ok, graph} = ConcreteRuntime.Discovery.walk(alice.public_key)
+
+    from_second =
+      graph.edges
+      |> Enum.filter(&(&1.from == second.did))
+      |> Enum.map(& &1.to)
+
+    assert genesis.g_did in from_second
+    assert first.did in from_second
+    assert introduced.d5_did in from_second
+    assert Enum.count(from_second, &(&1 == introduced.d5_did)) == 1
   end
 
   test "unread info is omitted from Alice discovery", %{helen: helen} do
@@ -411,13 +467,23 @@ defmodule ConcreteRuntime.CotTest do
         private_key: alice.private_key
       })
 
-    assert {:error, :capability_denied} =
+    assert {:ok, linked} =
              ConcreteRuntime.Workspaces.write_info(alice.public_key, %{
                text: "link D2",
                readers: ["Alice"],
                writers: ["Alice"],
                link_did: genesis.d2_did
              })
+
+    assert linked.rejected_links == [
+             %{"did" => genesis.d2_did, "error" => "capability_denied"}
+           ]
+
+    d2 = ConcreteRuntime.DataObjects.record(genesis.d2_did)
+    refute Enum.any?(d2.links || [], &(&1.did == linked.did))
+
+    {:ok, seen} = ConcreteRuntime.Discovery.walk(alice.public_key)
+    assert Enum.any?(seen.nodes, &(&1.did == linked.did and &1.title == "link D2"))
 
     assert {:error, :unknown_username} =
              ConcreteRuntime.Workspaces.write_info(alice.public_key, %{

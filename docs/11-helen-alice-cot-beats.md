@@ -93,7 +93,7 @@ Cap-gated (Helen’s **any** covers it; a later dedicated “introduce-user” c
 
 ### W2 — Write information + Wendy-links
 
-Alice can run this because W1 granted her a **covering cap** pointing at W2 — not because the graph is “unlocked.” Text body. Read/write = lists of pubkeys via **immutable username picker → D3**. Store-on = **this node** for now. Wendy-link to an existing info **or** data name. **Auto Wendy-link** the new object onto **the author’s D5 root**.
+Alice can run this because W1 granted her a **covering cap** pointing at W2 — not because the graph is “unlocked.” Text body. Read/write = a generic list of names (this beat still wires **D3**). Store-on = **this node** for now. Wendy-links are chosen on a force-directed graph: the information node about to be written is overlaid, and the user selects or deselects links. That picture is not access control. **Auto Wendy-link** the new object onto **the author’s D5 root**.
 
 ### Home / launcher
 
@@ -149,7 +149,7 @@ Force-directed graph. Edges = Wendy-links. Info vs data **icons**. Titles only. 
 
 ### Scene 7 — Alice authors
 
-**Z:** W2: text; picker for read/write; Wendy-link to existing (e.g. G or a data marker); auto-link to her root.  
+**Z:** W2: text; generic name list (D3 wired this beat) for read/write; Wendy-link picker; auto-link to her root.  
 **Z′:** Discovery shows the new info node.  
 **Fail:** no covering cap; GraphEdit cannot widen authority; picker cannot edit D3; either-end update fails ⇒ no half-link.
 

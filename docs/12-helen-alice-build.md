@@ -25,7 +25,7 @@ The **Helen → Alice** play in [11](11-helen-alice-cot-beats.md), in that doc�
 - **EK → D2** at genesis (this node admits itself). Do not auto-write some other CoT’s D2.
 - **Capability records** in OTP (holder, verb/resource, α/β/ω stub, workspace CID). **Run** and mutates are **cap-checked**. Helen’s King **any** cap (bootstrap/do-anything) covers W1; Alice is denied W1 for lack of a covering cap. GraphEdit **cannot** widen authority (save-layout cannot mint verbs).
 - **Workspaces** as **data** (full 2D layout JSON/CID) + **title info** Wendy-linked. Godot GraphEdit **rebuilds** from that payload.
-- **W0, W1, W2** as specified in 11. W1 creates D5[Alice] and links root to G; PIN generated; Alice pubkey not privkey. W2: text, D3 picker, Wendy-link, auto-link author D5; store-on = this node.
+- **W0, W1, W2** as specified in 11. W1 creates D5[Alice] and links root to G; PIN generated; Alice pubkey not privkey. W2: text, generic name list (D3 wired this beat), Wendy-link picker, auto-link author D5; store-on = this node. The graph picture is not access control.
 - **Wendy-links** between **any** info or data DIDs; data mutate = **same DID, new CID**.
 - **G** + **D1–D5**. D4 = pubkey↔PIN on IPFS, **tight read cap** (Helen/bootstrap). Discovery: data = **markers only**.
 - **Vaults:** Elixir `GenServer` under node dynamic supervisor, **per user**, volatile. Comments: `lab stand-in — rewrite as seL4 later.` **No NIFs.** First Alice login starts **Alice’s** vault and imports paper private key. **Use-vault** only that principal. Exit session drops **that** user’s use (not Helen’s key left loaded for Alice).

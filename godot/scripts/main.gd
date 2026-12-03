@@ -16,6 +16,8 @@ const KIND_COLORS := {
 	"text_out": Color(0.22, 0.38, 0.52),
 	"user_picker": Color(0.22, 0.38, 0.52),
 	"people_picker": Color(0.22, 0.38, 0.52),
+	"link_picker": Color(0.18, 0.42, 0.46),
+	"link_list": Color(0.22, 0.38, 0.52),
 	"person": Color(0.28, 0.36, 0.48),
 	"run": Color(0.58, 0.28, 0.46),
 	"commit": Color(0.22, 0.52, 0.36),
@@ -62,6 +64,8 @@ var _populate_btn: Button = null
 var _busy: bool = false
 var _busy_timer: Timer = null
 var _busy_pulse: bool = false
+var _link_dids: Array = []
+var _picker_open: bool = false
 
 
 func _ready() -> void:
@@ -256,7 +260,13 @@ func _on_http_completed(_result: int, code: int, _headers: PackedStringArray, bo
 		"run_w2":
 			if code == 403:
 				_end_busy(false)
-				status_label.text = "W2 denied — no covering cap, or vault unusable."
+				var why := ""
+				if typeof(parsed) == TYPE_DICTIONARY:
+					why = str(parsed.get("error", ""))
+				if why == "vault_unusable":
+					status_label.text = "W2 denied — this vault is not in use."
+				else:
+					status_label.text = "W2 denied — no covering capability (%s)." % why
 				return
 			if code >= 400:
 				_end_busy(false)
@@ -266,7 +276,11 @@ func _on_http_completed(_result: int, code: int, _headers: PackedStringArray, bo
 			status_label.text = "Wrote information."
 			if typeof(parsed) == TYPE_DICTIONARY:
 				current_did = str(parsed.get("did", ""))
-				status_label.text = "Wrote %s" % current_did
+				var rejected: Array = parsed.get("rejected_links", [])
+				if rejected.is_empty():
+					status_label.text = "Wrote %s" % current_did
+				else:
+					status_label.text = "Wrote %s. Some chosen Wendy-links were not made." % current_did
 		"discovery":
 			if code == 403:
 				status_label.text = "Discovery denied."
@@ -274,6 +288,16 @@ func _on_http_completed(_result: int, code: int, _headers: PackedStringArray, bo
 			if typeof(parsed) == TYPE_DICTIONARY:
 				_show_discovery(parsed)
 			status_label.text = "Discovery (data = markers; unread info omitted). Click an info node to read it."
+		"link_pick":
+			if _screen != "workspace" or _workspace_id != "w2":
+				return
+			if code == 403:
+				status_label.text = "Discovery denied. The graph is not access control; W2 still needs a covering capability."
+				return
+			if code >= 400 or typeof(parsed) != TYPE_DICTIONARY:
+				status_label.text = "Could not open the link graph (%s)." % code
+				return
+			_show_link_picker(parsed)
 		"info_object":
 			_fill_info_panel(code, parsed, text)
 		"save_graph":
@@ -332,6 +356,8 @@ func _clear_screen() -> void:
 	_info_body = null
 	_w0_tabs = null
 	_screen = ""
+	_link_dids = []
+	_picker_open = false
 	_stop_busy_timer()
 	_busy = false
 
@@ -499,9 +525,6 @@ func _show_workspace(ws: Dictionary) -> void:
 	))
 	box.add_child(row)
 	_build_graph(box, layout)
-	var g_did := str(ws.get("g_did", ""))
-	if _graph_inputs.has("link") and _graph_inputs["link"] is LineEdit and not g_did.is_empty():
-		(_graph_inputs["link"] as LineEdit).text = g_did
 
 
 func _show_w0_tabs(_ws: Dictionary, layout: Dictionary) -> void:
@@ -665,6 +688,10 @@ func _build_graph(parent: Control, layout: Dictionary) -> void:
 			"people_picker":
 				_build_people_picker(gn, n)
 				_graph_inputs[nid] = gn
+			"link_picker":
+				_build_link_picker(gn, n)
+			"link_list":
+				_build_link_list(gn, n)
 			"populate":
 				_add_subtitle(gn, n)
 				var pb := Button.new()
@@ -871,6 +898,10 @@ func _node_min_size(typ: String, n: Dictionary = {}) -> Vector2:
 		"people_picker":
 			var people: Array = n.get("people", [])
 			return Vector2(280, 96 + float(people.size()) * 36.0) * s
+		"link_picker":
+			return Vector2(240, 180) * s
+		"link_list":
+			return Vector2(260, 90) * s
 		_:
 			return Vector2(150, 48) * s
 
@@ -937,6 +968,10 @@ func _paper_status_label() -> Label:
 		l.text = "W1 adds a user before their first login. Switch to the new persona, pick up their public-key slip, G-give it to the seated user, switch back, then Populate. Populate never copies the seater's own keys."
 	elif _workspace_id == "w0":
 		l.text = "Fields stay empty until you press Populate (persona or inventory keys). PIN is typed."
+	elif _workspace_id == "w2":
+		l.text = "This is a temporary workspace for initial testing. It is not well designed."
+		l.add_theme_color_override("font_color", Color(0.93, 0.78, 0.45))
+		return l
 	else:
 		l.text = "Paper keys stay in inventory / persona until you press Populate."
 	l.add_theme_color_override("font_color", Color(0.72, 0.76, 0.8))
@@ -996,11 +1031,11 @@ func _graph_text(id: String) -> String:
 
 
 func _build_people_picker(gn: GraphNode, n: Dictionary) -> void:
-	var people: Array = n.get("people", [])
-	var from_d3 := Label.new()
-	from_d3.text = "from D3"
-	from_d3.add_theme_font_size_override("font_size", GRAPH_FONT)
-	gn.add_child(from_d3)
+	var people := _people_rows(n)
+	var inlet := Label.new()
+	inlet.text = str(n.get("input_label", "input"))
+	inlet.add_theme_font_size_override("font_size", GRAPH_FONT)
+	gn.add_child(inlet)
 	_set_io_slot(gn, 0, true, false)
 	var slot := 1
 	for p_any in people:
@@ -1036,17 +1071,179 @@ func _build_people_picker(gn: GraphNode, n: Dictionary) -> void:
 		gn.add_child(row)
 		_set_io_slot(gn, slot, false, false)
 		slot += 1
-	var read_out := Label.new()
-	read_out.text = "read list"
-	read_out.add_theme_font_size_override("font_size", GRAPH_FONT)
+	var read_out := _right_port_label("read list")
 	gn.add_child(read_out)
 	_set_io_slot(gn, slot, false, true)
 	slot += 1
-	var write_out := Label.new()
-	write_out.text = "write list"
-	write_out.add_theme_font_size_override("font_size", GRAPH_FONT)
+	var write_out := _right_port_label("write list")
 	gn.add_child(write_out)
 	_set_io_slot(gn, slot, false, true)
+
+
+func _people_rows(n: Dictionary) -> Array:
+	var people: Array = n.get("people", [])
+	if not people.is_empty():
+		return people
+	var rows: Array = []
+	for name_any in n.get("names", []):
+		if typeof(name_any) == TYPE_STRING:
+			var trimmed := str(name_any).strip_edges()
+			if not trimmed.is_empty():
+				rows.append({"username": trimmed})
+		elif typeof(name_any) == TYPE_DICTIONARY:
+			rows.append(name_any)
+	return rows
+
+
+func _right_port_label(text: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 8)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(spacer)
+	var lab := Label.new()
+	lab.text = text
+	lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lab.add_theme_font_size_override("font_size", GRAPH_FONT)
+	row.add_child(lab)
+	return row
+
+
+func _build_link_picker(gn: GraphNode, n: Dictionary) -> void:
+	# Child 0 is the picture and the only output. Later children must not take a port.
+	var picture := GraphPicture.new()
+	picture.custom_minimum_size = Vector2(200, 120)
+	picture.tooltip_text = "Choose Wendy-links"
+	picture.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton:
+			var click := event as InputEventMouseButton
+			if click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+				picture.accept_event()
+				_open_link_picker()
+	)
+	gn.add_child(picture)
+	if not str(n.get("subtitle", "")).is_empty():
+		_add_subtitle(gn, n)
+	var hint := Label.new()
+	hint.text = "Not access control. A covering capability is still required."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size = Vector2(200, 0)
+	hint.add_theme_font_size_override("font_size", GRAPH_FONT)
+	hint.add_theme_color_override("font_color", Color(0.9, 0.86, 0.7))
+	gn.add_child(hint)
+	var btn := Button.new()
+	btn.text = "Choose links"
+	btn.add_theme_font_size_override("font_size", GRAPH_FONT)
+	btn.pressed.connect(_open_link_picker)
+	gn.add_child(btn)
+	_set_io_slot(gn, 0, false, true)
+	for i in range(1, gn.get_child_count()):
+		_set_io_slot(gn, i, false, false)
+
+
+func _build_link_list(gn: GraphNode, n: Dictionary) -> void:
+	var head := _right_port_label("DID list")
+	gn.add_child(head)
+	if not str(n.get("subtitle", "")).is_empty():
+		_add_subtitle(gn, n)
+	var body := Label.new()
+	body.name = "LinkBody"
+	body.text = "(none selected)"
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size = Vector2(220, 36)
+	body.add_theme_font_size_override("font_size", GRAPH_FONT)
+	gn.add_child(body)
+	_set_io_slot(gn, 0, true, true)
+	for i in range(1, gn.get_child_count()):
+		_set_io_slot(gn, i, false, false)
+	_graph_inputs["links"] = body
+
+
+func _open_link_picker() -> void:
+	if _busy or _picker_open or not _pending.is_empty():
+		return
+	if _workspace_id != "w2":
+		return
+	_http_get("/v1/discovery?principal_id=%s" % _actor().uri_encode(), "link_pick")
+
+
+func _show_link_picker(graph: Dictionary) -> void:
+	_picker_open = true
+	for c in screen_host.get_children():
+		c.visible = false
+		c.set_meta("hidden_for_picker", true)
+	var head := _heading("Wendy-links")
+	head.set_meta("link_picker_ui", true)
+	screen_host.add_child(head)
+	var note := _note("The highlighted node is the information object about to be written. Click an existing node to select or deselect a Wendy-link, then return to W2. This graph is not access control. A covering capability is still required to run W2.")
+	note.set_meta("link_picker_ui", true)
+	screen_host.add_child(note)
+	var back := _btn("Back to W2", _close_link_picker)
+	back.set_meta("link_picker_ui", true)
+	screen_host.add_child(back)
+	_discovery = DiscoveryView.new()
+	_discovery.set_meta("link_picker_ui", true)
+	_discovery.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_discovery.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_discovery.custom_minimum_size = Vector2(0, 360)
+	_discovery.setup(graph)
+	_discovery.arm_pick(_pending_info_title(), _link_dids.duplicate())
+	screen_host.add_child(_discovery)
+	_screen = "link_pick"
+	status_label.text = "Select Wendy-links. This does not write the object and does not change who can read it."
+
+
+func _close_link_picker() -> void:
+	var dids: Array = []
+	if _discovery != null and is_instance_valid(_discovery):
+		dids = _discovery.chosen_dids()
+	var drop: Array = []
+	for c in screen_host.get_children():
+		if bool(c.get_meta("link_picker_ui", false)):
+			drop.append(c)
+		elif bool(c.get_meta("hidden_for_picker", false)):
+			c.visible = true
+			c.remove_meta("hidden_for_picker")
+	for c in drop:
+		screen_host.remove_child(c)
+		c.queue_free()
+	_discovery = null
+	_picker_open = false
+	_screen = "workspace"
+	_apply_chosen_dids(dids)
+	status_label.text = "W2. %s Wendy-link(s) chosen. D5 is still linked automatically." % _link_dids.size()
+
+
+func _apply_chosen_dids(dids: Array) -> void:
+	_link_dids.clear()
+	for d_any in dids:
+		var id := str(d_any).strip_edges()
+		if id.is_empty() or id == "pending-info":
+			continue
+		if id in _link_dids:
+			continue
+		_link_dids.append(id)
+	var body: Variant = _graph_inputs.get("links")
+	if body is Label and is_instance_valid(body):
+		if _link_dids.is_empty():
+			(body as Label).text = "(none selected)"
+		else:
+			var lines := PackedStringArray()
+			for id in _link_dids:
+				lines.append(str(id))
+			(body as Label).text = "\n".join(lines)
+
+
+func _pending_info_title() -> String:
+	var t := _graph_text("text").strip_edges()
+	if t.is_empty():
+		return "New information"
+	var line := t.split("\n")[0]
+	if line.length() > 32:
+		return line.substr(0, 32) + "…"
+	return line
 
 
 func _graph_access(which: String) -> Array:
@@ -1108,7 +1305,7 @@ func _on_run_graph() -> void:
 				"text": _graph_text("text"),
 				"readers": _graph_access("read"),
 				"writers": _graph_access("write"),
-				"link_did": _graph_text("link"),
+				"link_dids": _link_dids.duplicate(),
 			}, "run_w2")
 		_:
 			_end_busy(false)
@@ -1316,6 +1513,9 @@ class DiscoveryView extends Control:
 	var _vel: Dictionary = {}
 	var _temperature := 1.0
 	var _settled := false
+	var _pick := false
+	var _overlay_id := ""
+	var _selected: Dictionary = {}
 
 	func setup(graph: Dictionary) -> void:
 		nodes = graph.get("nodes", [])
@@ -1334,11 +1534,45 @@ class DiscoveryView extends Control:
 		queue_redraw()
 		set_process(nodes.size() > 1)
 
+	func arm_pick(overlay_title: String, selected: Array) -> void:
+		_pick = true
+		_overlay_id = "pending-info"
+		_selected.clear()
+		var known := {}
+		for n_any in nodes:
+			if typeof(n_any) == TYPE_DICTIONARY:
+				known[str(n_any.get("did", ""))] = true
+		for d_any in selected:
+			var id := str(d_any)
+			if known.has(id):
+				_selected[id] = true
+		nodes.append({
+			"did": _overlay_id,
+			"title": overlay_title,
+			"kind": "info",
+			"pending": true,
+		})
+		_pos[_overlay_id] = Vector2(420, 200)
+		_vel[_overlay_id] = Vector2.ZERO
+		_rewrite_pick_edges()
+		_settled = false
+		set_process(true)
+		queue_redraw()
+
+	func chosen_dids() -> Array:
+		var out: Array = []
+		for key in _selected.keys():
+			out.append(str(key))
+		return out
+
 	func _gui_input(event: InputEvent) -> void:
 		if not (event is InputEventMouseButton):
 			return
 		var click := event as InputEventMouseButton
 		if not click.pressed or click.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if _pick:
+			_pick_click(click)
 			return
 		for i in range(nodes.size() - 1, -1, -1):
 			var n_any: Variant = nodes[i]
@@ -1354,6 +1588,47 @@ class DiscoveryView extends Control:
 				open_info.emit(did)
 				accept_event()
 				return
+
+	func _pick_click(click: InputEventMouseButton) -> void:
+		for i in range(nodes.size() - 1, -1, -1):
+			var n_any: Variant = nodes[i]
+			if typeof(n_any) != TYPE_DICTIONARY:
+				continue
+			var n: Dictionary = n_any
+			var did := str(n.get("did", ""))
+			if did.is_empty() or did == _overlay_id:
+				continue
+			if not bool(n.get("linkable", true)):
+				continue
+			var p: Vector2 = _pos.get(did, Vector2.ZERO)
+			var title := _node_title(n)
+			if click.position.distance_to(p) <= 18.0 or _label_rect(p, title).has_point(click.position):
+				if _selected.has(did):
+					_selected.erase(did)
+				else:
+					_selected[did] = true
+				_rewrite_pick_edges()
+				queue_redraw()
+				accept_event()
+				return
+
+	func _rewrite_pick_edges() -> void:
+		var kept: Array = []
+		for e_any in edges:
+			if typeof(e_any) != TYPE_DICTIONARY:
+				continue
+			var e: Dictionary = e_any
+			if str(e.get("from", "")) == _overlay_id or str(e.get("to", "")) == _overlay_id:
+				continue
+			kept.append(e)
+		for did in _selected.keys():
+			kept.append({
+				"from": _overlay_id,
+				"to": str(did),
+				"kind": "wendy-link",
+				"picked": true,
+			})
+		edges = kept
 
 	func _process(delta: float) -> void:
 		if _settled or nodes.size() <= 1:
@@ -1391,16 +1666,17 @@ class DiscoveryView extends Control:
 				elif str(e.get("to", "")) == aid:
 					force += _spring(_pos.get(str(e.get("from", "")), pa) - pa)
 			var v: Vector2 = _vel.get(aid, Vector2.ZERO)
-			v = (v + force * _temperature) * lerpf(0.28, 0.82, _temperature)
+			# Keep most of the speed so a spring can carry a node past its
+			# rest point and pull it back. That is the small jiggle.
+			var drag := lerpf(0.84, 0.93, _temperature)
+			v = v * drag + force * _temperature
 			if v.length() > 14.0:
 				v = v.limit_length(14.0)
-			if v.length() < 0.2:
-				v = Vector2.ZERO
 			_vel[aid] = v
 			_pos[aid] = pa + v * delta * 60.0
 			energy += v.length_squared()
-		_temperature *= pow(0.982, delta * 60.0)
-		if _temperature < 0.05 or (_temperature < 0.45 and energy < 0.35):
+		_temperature *= pow(0.988, delta * 60.0)
+		if _temperature < 0.18 and energy < 0.12:
 			_freeze()
 			return
 		queue_redraw()
@@ -1413,6 +1689,8 @@ class DiscoveryView extends Control:
 		queue_redraw()
 
 	func _node_title(n: Dictionary) -> String:
+		if bool(n.get("pending", false)):
+			return str(n.get("title", "New information"))
 		var did := str(n.get("did", ""))
 		return "%s  %s" % [str(n.get("title", str(n.get("kind", "")))), did.substr(0, mini(did.length(), 28))]
 
@@ -1423,7 +1701,9 @@ class DiscoveryView extends Control:
 			var e: Dictionary = e_any
 			var a: Vector2 = _pos.get(str(e.get("from", "")), Vector2.ZERO)
 			var b: Vector2 = _pos.get(str(e.get("to", "")), Vector2.ZERO)
-			draw_line(a, b, Color(0.45, 0.5, 0.58), 1.5)
+			var picked := bool(e.get("picked", false))
+			var line_col := Color(0.95, 0.72, 0.35) if picked else Color(0.45, 0.5, 0.58)
+			draw_line(a, b, line_col, 2.5 if picked else 1.5)
 		for n_any in nodes:
 			if typeof(n_any) != TYPE_DICTIONARY:
 				continue
@@ -1432,9 +1712,15 @@ class DiscoveryView extends Control:
 			var p: Vector2 = _pos.get(did, Vector2.ZERO)
 			var kind := str(n.get("kind", "info"))
 			var col := Color(0.35, 0.72, 0.55) if kind == "info" else Color(0.75, 0.62, 0.32)
-			draw_circle(p, 14.0, col)
-			var title := "%s  %s" % [str(n.get("title", kind)), did.substr(0, mini(did.length(), 28))]
-			draw_string(ThemeDB.fallback_font, p + Vector2(18, 4), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.92, 0.93, 0.95))
+			if _pick and not bool(n.get("linkable", true)):
+				col = col.darkened(0.55)
+			if bool(n.get("pending", false)):
+				col = Color(0.86, 0.42, 0.58)
+				draw_arc(p, 24.0, 0, TAU, 28, Color(0.95, 0.75, 0.45), 2.0)
+			elif _selected.has(did):
+				draw_arc(p, 20.0, 0, TAU, 24, Color(0.95, 0.72, 0.35), 2.0)
+			draw_circle(p, 16.0 if bool(n.get("pending", false)) else 14.0, col)
+			draw_string(ThemeDB.fallback_font, p + Vector2(18, 4), _node_title(n), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.92, 0.93, 0.95))
 
 	func _label_rect(p: Vector2, title: String) -> Rect2:
 		var width := ThemeDB.fallback_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
@@ -1459,3 +1745,25 @@ class DiscoveryView extends Control:
 		if dist < 1.0:
 			return Vector2.ZERO
 		return toward.normalized() * (dist - 190.0) * 0.012
+
+
+class GraphPicture extends Control:
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		queue_redraw()
+
+	func _draw() -> void:
+		var pts: Array[Vector2] = [
+			Vector2(36, 78),
+			Vector2(96, 28),
+			Vector2(158, 70),
+			Vector2(78, 108),
+			Vector2(176, 30),
+		]
+		var links: Array = [[0, 1], [1, 2], [0, 3], [2, 4], [1, 3]]
+		for pair in links:
+			var edge: Array = pair
+			draw_line(pts[int(edge[0])], pts[int(edge[1])], Color(0.55, 0.62, 0.7), 1.5)
+		for i in pts.size():
+			var col := Color(0.35, 0.72, 0.55) if i % 2 == 0 else Color(0.75, 0.62, 0.32)
+			draw_circle(pts[i], 8.0, col)

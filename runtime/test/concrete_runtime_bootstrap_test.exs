@@ -89,13 +89,48 @@ defmodule ConcreteRuntime.BootstrapTest do
 
     assert by_id["run"]["type"] == "commit"
     assert by_id["access"]["type"] == "people_picker"
+    assert by_id["access"]["input_label"] == "input"
     assert by_id["d3"]["type"] == "data"
     assert by_id["d3"]["subtitle"] =~ "source"
+    assert by_id["temporary"]["subtitle"] =~ "not well designed"
+    assert by_id["picker"]["type"] == "link_picker"
+    assert by_id["links"]["type"] == "link_list"
+    refute Map.has_key?(by_id, "link")
     refute Map.has_key?(by_id, "readers")
     refute Map.has_key?(by_id, "writers")
     assert by_id["info"]["type"] == "info"
     assert by_id["d5"]["type"] == "data"
     assert by_id["d5"]["subtitle"] =~ "will link"
+
+    assert %{"from" => "picker", "from_port" => 0, "to" => "links", "to_port" => 0} in layout[
+             "wires"
+           ]
+
+    assert %{"from" => "links", "from_port" => 0, "to" => "run", "to_port" => 3} in layout[
+             "wires"
+           ]
+
+    assert %{"from" => "run", "from_port" => 4, "to" => "d5", "to_port" => 0} in layout["wires"]
+  end
+
+  test "read/write picker takes whatever name list is wired in" do
+    layout = %{
+      "nodes" => [
+        %{
+          "id" => "roster",
+          "names" => ["Pat", %{"username" => "Jo", "public_key" => "pk-jo"}]
+        },
+        %{"id" => "access", "type" => "people_picker", "input_label" => "input"}
+      ],
+      "wires" => [
+        %{"from" => "roster", "from_port" => 0, "to" => "access", "to_port" => 0}
+      ]
+    }
+
+    assert ConcreteRuntime.Workspaces.picker_people(layout, "pk-jo") == [
+             %{"username" => "Pat", "public_key" => "", "self" => false},
+             %{"username" => "Jo", "public_key" => "pk-jo", "self" => true}
+           ]
   end
 
   test "W2 feeds one D3 node into the picker, and read/write lists into commit" do
@@ -107,6 +142,12 @@ defmodule ConcreteRuntime.BootstrapTest do
     assert by_id["d3"]["title"] == "D3"
     refute Map.has_key?(by_id, "person-0")
 
+    assert by_id["d3"]["names"] == [
+             %{"username" => "Helen", "public_key" => helen}
+           ]
+
+    assert by_id["access"]["input_label"] == "input"
+
     assert by_id["access"]["people"] == [
              %{"username" => "Helen", "public_key" => helen, "self" => true}
            ]
@@ -114,11 +155,11 @@ defmodule ConcreteRuntime.BootstrapTest do
     into_access = Enum.filter(ws.layout["wires"], &(&1["to"] == "access"))
     assert into_access == [%{"from" => "d3", "from_port" => 0, "to" => "access", "to_port" => 0}]
 
-    assert %{"from" => "access", "from_port" => 2, "to" => "run", "to_port" => 1} in ws.layout[
+    assert %{"from" => "access", "from_port" => 0, "to" => "run", "to_port" => 1} in ws.layout[
              "wires"
            ]
 
-    assert %{"from" => "access", "from_port" => 3, "to" => "run", "to_port" => 2} in ws.layout[
+    assert %{"from" => "access", "from_port" => 1, "to" => "run", "to_port" => 2} in ws.layout[
              "wires"
            ]
   end

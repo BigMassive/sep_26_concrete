@@ -336,15 +336,25 @@ defmodule ConcreteRuntime.Workspaces do
     %{
       "workspace_id" => "w2",
       # Same: GraphEdit cannot mint verbs. Alice runs W2 because she has a covering cap.
+      # The Wendy-link picture is not that check.
       "locked" => true,
       "nodes" => [
-        %{"id" => "text", "title" => "Text", "x" => 40, "y" => 40, "type" => "text_in"},
+        %{
+          "id" => "temporary",
+          "title" => "Temporary",
+          "subtitle" =>
+            "This is a temporary workspace for initial testing. It is not well designed.",
+          "x" => 40,
+          "y" => 20,
+          "type" => "note"
+        },
+        %{"id" => "text", "title" => "Text", "x" => 40, "y" => 180, "type" => "text_in"},
         %{
           "id" => "d3",
           "title" => "D3",
           "subtitle" => "source — usernames",
           "x" => 40,
-          "y" => 220,
+          "y" => 360,
           "type" => "data"
         },
         %{
@@ -352,23 +362,34 @@ defmodule ConcreteRuntime.Workspaces do
           "title" => "Who can read / write",
           "subtitle" => "Tick people. You start with read and write.",
           "x" => 340,
-          "y" => 200,
-          "type" => "people_picker"
+          "y" => 340,
+          "type" => "people_picker",
+          "input_label" => "input"
         },
         %{
-          "id" => "link",
-          "title" => "Wendy-link DID",
+          "id" => "picker",
+          "title" => "Wendy-link",
+          "subtitle" =>
+            "Picture of the force-directed graph. Opens that graph. Output is the chosen DIDs. Not access control.",
           "x" => 40,
-          "y" => 660,
-          "type" => "text_in"
+          "y" => 700,
+          "type" => "link_picker"
+        },
+        %{
+          "id" => "links",
+          "title" => "Chosen DIDs",
+          "subtitle" => "Write information takes this list.",
+          "x" => 40,
+          "y" => 980,
+          "type" => "link_list"
         },
         %{
           "id" => "prompt",
           "title" => "What to do",
           "subtitle" =>
-            "Author an information object. Auto-Wendy-links your D5. Optional extra link (e.g. G).",
+            "Author an information object. Auto-Wendy-links your D5. Extra links come from the picker.",
           "x" => 40,
-          "y" => 860,
+          "y" => 1180,
           "type" => "note"
         },
         %{
@@ -381,7 +402,7 @@ defmodule ConcreteRuntime.Workspaces do
             %{"id" => "text", "label" => "text → info", "in" => true, "out" => true},
             %{"id" => "readers", "label" => "readers → info", "in" => true, "out" => true},
             %{"id" => "writers", "label" => "writers → info", "in" => true, "out" => true},
-            %{"id" => "link", "label" => "Wendy-link → target", "in" => true, "out" => true},
+            %{"id" => "link", "label" => "chosen DIDs → targets", "in" => true, "out" => true},
             %{"id" => "system", "label" => "auto-link D5", "in" => false, "out" => true}
           ]
         },
@@ -404,7 +425,7 @@ defmodule ConcreteRuntime.Workspaces do
         %{
           "id" => "target",
           "title" => "Link target",
-          "subtitle" => "will link — e.g. G (if set)",
+          "subtitle" => "will link — chosen DIDs (if any)",
           "x" => 920,
           "y" => 480,
           "type" => "info"
@@ -412,7 +433,8 @@ defmodule ConcreteRuntime.Workspaces do
       ],
       "wires" => [
         wire("text", 0, "run", 0),
-        wire("link", 0, "run", 3),
+        wire("picker", 0, "links", 0),
+        wire("links", 0, "run", 3),
         wire("run", 0, "info", 0),
         wire("run", 1, "info", 0),
         wire("run", 2, "info", 0),
@@ -424,6 +446,19 @@ defmodule ConcreteRuntime.Workspaces do
 
   defp wire(from, from_port, to, to_port) do
     %{"from" => from, "from_port" => from_port, "to" => to, "to_port" => to_port}
+  end
+
+  @doc """
+  Names for the W2 read/write block.
+
+  The list is whatever name list is wired into that block (`names` on the
+  source). It is not a D3-only field. This beat still wires D3, and decorate
+  stamps the directory onto that node.
+  """
+  def picker_people(layout, actor_id) when is_map(layout) and is_binary(actor_id) do
+    source = wired_source(layout, "access") || %{}
+    raw = source["names"] || source[:names] || source["people"] || source[:people] || []
+    normalize_names(raw, actor_id)
   end
 
   @impl true
@@ -710,7 +745,6 @@ defmodule ConcreteRuntime.Workspaces do
 
   defp run_w2(actor_id, attrs) do
     text = to_string(attrs[:text] || attrs["text"] || attrs[:content] || attrs["content"] || "")
-    link_did = attrs[:link_did] || attrs["link_did"]
 
     with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "run-workspace", "w2"),
          {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "write-info"),
@@ -720,18 +754,19 @@ defmodule ConcreteRuntime.Workspaces do
          true <- String.trim(text) != "" or {:error, :content_required},
          cot <- ConcreteRuntime.Bootstrap.cot_index(),
          d5_did when is_binary(d5_did) <- d5_for(cot, actor_id),
-         :ok <- prevalidate_link(actor_id, link_did) do
+         link_dids = extra_link_dids(attrs, d5_did),
+         {:ok, link_dids, rejected} <- split_links(actor_id, link_dids) do
       readers = Enum.uniq(readers ++ [actor_id])
       writers = Enum.uniq(writers ++ [actor_id])
       d5_snap = ConcreteRuntime.DataObjects.snapshot(d5_did)
-      target_snap = snapshot_link_target(link_did)
+      target_snaps = Enum.map(link_dids, &snapshot_link_target/1)
 
-      case w2_commit(actor_id, text, readers, writers, link_did, d5_did) do
-        {:ok, _} = ok ->
-          ok
+      case w2_commit(actor_id, text, readers, writers, link_dids, d5_did) do
+        {:ok, obj} ->
+          {:ok, Map.put(obj, :rejected_links, rejected)}
 
         {:error, created_did, reason} ->
-          rollback_w2(created_did, d5_snap, target_snap, link_did)
+          rollback_w2(created_did, d5_snap, target_snaps)
           {:error, reason}
 
         {:error, _} = err ->
@@ -744,18 +779,18 @@ defmodule ConcreteRuntime.Workspaces do
     end
   end
 
-  defp w2_commit(actor_id, text, readers, writers, link_did, d5_did) do
+  defp w2_commit(actor_id, text, readers, writers, link_dids, d5_did) do
     case ConcreteRuntime.InfoObjects.create(actor_id, text,
-           label: "info",
+           label: info_title(text),
            read_list: readers,
            write_list: writers,
-           links: link_targets(link_did, d5_did)
+           links: link_targets(link_dids, d5_did)
          ) do
       {:error, _} = err ->
         err
 
       {:ok, obj} ->
-        with :ok <- maybe_link_other(actor_id, obj.did, link_did),
+        with :ok <- link_others(actor_id, obj.did, link_dids),
              {:ok, _} <- ConcreteRuntime.DataObjects.add_link(actor_id, d5_did, obj.did, nil) do
           {:ok, obj}
         else
@@ -764,10 +799,13 @@ defmodule ConcreteRuntime.Workspaces do
     end
   end
 
-  defp rollback_w2(created_did, d5_snap, target_snap, link_did) do
+  defp rollback_w2(created_did, d5_snap, target_snaps) do
     if is_binary(created_did), do: ConcreteRuntime.InfoObjects.drop(created_did)
     ConcreteRuntime.DataObjects.restore(d5_snap)
-    restore_link_target(link_did, target_snap)
+
+    Enum.each(target_snaps, fn snap ->
+      restore_link_target(nil, snap)
+    end)
   end
 
   defp snapshot_link_target(link) when link in [nil, ""], do: nil
@@ -782,6 +820,51 @@ defmodule ConcreteRuntime.Workspaces do
   defp restore_link_target(_link, nil), do: :ok
   defp restore_link_target(_link, {:data, rec}), do: ConcreteRuntime.DataObjects.restore(rec)
   defp restore_link_target(_link, {:info, rec}), do: ConcreteRuntime.InfoObjects.restore(rec)
+
+  # Author D5 is linked by the commit itself. A picker selection of that same
+  # DID is not a second target, and the picture never grants read or write.
+  defp extra_link_dids(attrs, d5_did) do
+    many = attrs[:link_dids] || attrs["link_dids"] || []
+    one = attrs[:link_did] || attrs["link_did"]
+
+    (List.wrap(many) ++ List.wrap(one))
+    |> Enum.map(&did_string/1)
+    |> Enum.reject(&(&1 in ["", d5_did]))
+    |> Enum.uniq()
+  end
+
+  defp did_string(did) when is_binary(did), do: String.trim(did)
+  defp did_string(_), do: ""
+
+  # A Wendy-link the principal cannot update is not access control for the new
+  # object. Skip that link (neither end is written) and still author the
+  # object onto D5, so discovery can show it. A missing name still fails closed.
+  defp split_links(actor_id, dids) do
+    Enum.reduce_while(dids, {:ok, [], []}, fn did, {:ok, ok, rejected} ->
+      case prevalidate_link(actor_id, did) do
+        :ok ->
+          {:cont, {:ok, ok ++ [did], rejected}}
+
+        {:error, :capability_denied} ->
+          {:cont, {:ok, ok, rejected ++ [%{"did" => did, "error" => "capability_denied"}]}}
+
+        {:error, reason} ->
+          {:halt, {:error, reason}}
+      end
+    end)
+  end
+
+  defp info_title(text) do
+    title =
+      text
+      |> to_string()
+      |> String.split(~r/\R/u, parts: 2)
+      |> List.first()
+      |> String.trim()
+      |> String.slice(0, 48)
+
+    if title == "", do: "info", else: title
+  end
 
   defp prevalidate_link(_actor_id, link) when link in [nil, ""], do: :ok
 
@@ -956,11 +1039,20 @@ defmodule ConcreteRuntime.Workspaces do
 
   defp names_to_keys(_), do: {:error, :unknown_username}
 
-  defp link_targets(nil, d5_did), do: [%{did: d5_did, cid: nil}]
-  defp link_targets("", d5_did), do: [%{did: d5_did, cid: nil}]
+  defp link_targets(link_dids, d5_did) do
+    [d5_did | List.wrap(link_dids)]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.uniq()
+    |> Enum.map(&%{did: &1, cid: nil})
+  end
 
-  defp link_targets(link_did, d5_did) do
-    [%{did: d5_did, cid: nil}, %{did: link_did, cid: nil}]
+  defp link_others(actor_id, new_did, link_dids) do
+    Enum.reduce_while(link_dids, :ok, fn did, :ok ->
+      case maybe_link_other(actor_id, new_did, did) do
+        :ok -> {:cont, :ok}
+        {:error, _} = err -> {:halt, err}
+      end
+    end)
   end
 
   defp maybe_link_other(_actor, _new_did, link) when link in [nil, ""], do: :ok
@@ -1040,36 +1132,96 @@ defmodule ConcreteRuntime.Workspaces do
     end
   end
 
-  # One D3 node is the source. A single wire enters the picker. Read list
-  # and write list are the picker's outputs into the commit block. The author
-  # is marked so the veneer can pre-tick them.
+  # The read/write block takes whatever name list is wired into it. This beat
+  # still wires D3 and stamps the directory onto that node. Read list and write
+  # list are the block's outputs into Write information. The author is marked
+  # so the veneer can pre-tick them. Choosing Wendy-links does not grant access.
   defp decorate_w2(layout, usernames, actor_id) do
-    picked =
-      Enum.map(usernames, fn user ->
-        %{
-          "username" => user.username,
-          "public_key" => user.public_key,
-          "self" => user.public_key == actor_id
-        }
-      end)
-
-    n = length(picked)
-
     nodes =
       Enum.map(layout["nodes"] || [], fn node ->
+        if node["id"] == "d3" and not is_list(node["names"]) do
+          Map.put(node, "names", directory_names(usernames))
+        else
+          node
+        end
+      end)
+
+    wires = (layout["wires"] || []) ++ [wire("d3", 0, "access", 0)]
+    layout = %{layout | "nodes" => nodes, "wires" => wires}
+    picked = picker_people(layout, actor_id)
+
+    nodes =
+      Enum.map(layout["nodes"], fn node ->
         if node["id"] == "access", do: Map.put(node, "people", picked), else: node
       end)
 
+    # GraphEdit port numbers count enabled ports on that side, not child
+    # slots. Read list is the first right-hand port. Write list is the second.
     wires =
-      (layout["wires"] || []) ++
+      layout["wires"] ++
         [
-          wire("d3", 0, "access", 0),
-          wire("access", n + 1, "run", 1),
-          wire("access", n + 2, "run", 2)
+          wire("access", 0, "run", 1),
+          wire("access", 1, "run", 2)
         ]
 
     %{layout | "nodes" => nodes, "wires" => wires}
   end
+
+  defp directory_names(usernames) do
+    Enum.map(usernames, fn user ->
+      %{"username" => name_of(user), "public_key" => key_of(user)}
+    end)
+  end
+
+  defp wired_source(layout, target) do
+    from_id =
+      Enum.find_value(layout["wires"] || [], fn
+        %{"to" => ^target, "from" => from} -> from
+        _ -> nil
+      end)
+
+    Enum.find(layout["nodes"] || [], &(&1["id"] == from_id))
+  end
+
+  defp normalize_names(list, actor_id) when is_list(list) do
+    Enum.flat_map(list, fn entry ->
+      case name_entry(entry) do
+        {"", _} ->
+          []
+
+        {name, key} ->
+          [
+            %{
+              "username" => name,
+              "public_key" => key,
+              "self" => key != "" and key == actor_id
+            }
+          ]
+      end
+    end)
+  end
+
+  defp normalize_names(_, _), do: []
+
+  defp name_entry(%{"username" => name} = entry) do
+    {to_string(name) |> String.trim(), key_of(entry)}
+  end
+
+  defp name_entry(%{username: name} = entry) do
+    {to_string(name) |> String.trim(), key_of(entry)}
+  end
+
+  defp name_entry(name) when is_binary(name), do: {String.trim(name), ""}
+  defp name_entry(_), do: {"", ""}
+
+  defp name_of(%{"username" => name}), do: to_string(name)
+  defp name_of(%{username: name}), do: to_string(name)
+  defp name_of(name) when is_binary(name), do: name
+  defp name_of(_), do: ""
+
+  defp key_of(%{"public_key" => key}) when not is_nil(key), do: to_string(key)
+  defp key_of(%{public_key: key}) when not is_nil(key), do: to_string(key)
+  defp key_of(_), do: ""
 
   defp layout_for("w1"), do: w1_layout()
   defp layout_for("w2"), do: w2_layout()

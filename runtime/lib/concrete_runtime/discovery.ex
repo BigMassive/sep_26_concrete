@@ -60,7 +60,8 @@ defmodule ConcreteRuntime.Discovery do
            did: rec.did,
            title: rec.label,
            kind: "data",
-           marker: true
+           marker: true,
+           linkable: ConcreteRuntime.DataObjects.write_permitted?(actor_id, rec)
          }, rec.links || []}
 
       _ ->
@@ -75,7 +76,8 @@ defmodule ConcreteRuntime.Discovery do
                  did: info_did(obj),
                  title: obj.label,
                  kind: "info",
-                 marker: false
+                 marker: false,
+                 linkable: ConcreteRuntime.InfoObjects.link_permitted?(obj, actor_id) == :ok
                }, obj[:links] || Map.get(obj, :links) || []}
             else
               {:skip, []}
