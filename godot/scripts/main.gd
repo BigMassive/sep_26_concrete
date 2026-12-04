@@ -38,6 +38,7 @@ signal session_changed(principal_id: String, username: String)
 @onready var screen_host: Control = %ScreenHost
 
 var http: HTTPRequest
+var progress_http: HTTPRequest
 var _pending: String = ""
 var last_tag: String = ""
 var last_code: int = 0
@@ -67,6 +68,7 @@ var _populate_btn: Button = null
 var _busy: bool = false
 var _busy_timer: Timer = null
 var _busy_pulse: bool = false
+var _progress_inflight: bool = false
 var _link_dids: Array = []
 var _picker_open: bool = false
 
@@ -75,6 +77,10 @@ func _ready() -> void:
 	http = HTTPRequest.new()
 	add_child(http)
 	http.request_completed.connect(_on_http_completed)
+	progress_http = HTTPRequest.new()
+	progress_http.timeout = 2.0
+	add_child(progress_http)
+	progress_http.request_completed.connect(_on_progress_completed)
 	_refresh()
 
 
@@ -1353,6 +1359,8 @@ func _begin_busy() -> void:
 	_paint_commit_working(true)
 	_paint_previews("writing…", true)
 	_show_status("Working — writing names (this can take a while)…")
+	_publish_status("Working — writing names…")
+	_poll_progress()
 	if _busy_timer == null:
 		_busy_timer = Timer.new()
 		_busy_timer.wait_time = 0.45
@@ -1364,6 +1372,7 @@ func _begin_busy() -> void:
 func _end_busy(ok: bool) -> void:
 	_stop_busy_timer()
 	_busy = false
+	_publish_status("")
 	if _populate_btn:
 		_populate_btn.disabled = false
 	if _commit_btn:
@@ -1386,6 +1395,35 @@ func _on_busy_pulse() -> void:
 		return
 	_busy_pulse = not _busy_pulse
 	_paint_previews("writing…", true)
+	_poll_progress()
+
+
+func _poll_progress() -> void:
+	if not _busy or _progress_inflight or progress_http == null:
+		return
+	_progress_inflight = true
+	progress_http.request(BASE + "/v1/progress")
+
+
+func _on_progress_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	_progress_inflight = false
+	if not _busy or result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		return
+	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
+	if typeof(parsed) != TYPE_DICTIONARY or not bool(parsed.get("busy", false)):
+		return
+	var scope := str(parsed.get("scope", ""))
+	var label := str(parsed.get("label", ""))
+	var done := int(parsed.get("done", 0))
+	var line := "%s · step %d · %s" % [scope, done, label]
+	_show_status(line)
+	_publish_status(line)
+
+
+func _publish_status(text: String) -> void:
+	var world := get_tree().current_scene
+	if world != null and world.has_method("set_publish_status"):
+		world.set_publish_status(text)
 
 
 func _paint_commit_working(working: bool) -> void:

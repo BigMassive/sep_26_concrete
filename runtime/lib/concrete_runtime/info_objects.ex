@@ -21,32 +21,61 @@ defmodule ConcreteRuntime.InfoObjects do
   end
 
   def get(actor_id, did) when is_binary(actor_id) and is_binary(did) do
-    GenServer.call(__MODULE__, {:get, actor_id, did}, 30_000)
+    ConcreteRuntime.ServerCall.call(__MODULE__, {:get, actor_id, did})
   end
 
   def snapshot(did) when is_binary(did) do
-    GenServer.call(__MODULE__, {:snapshot, did})
+    case ConcreteRuntime.ServerCall.call(__MODULE__, {:snapshot, did}) do
+      {:error, _} -> nil
+      obj -> obj
+    end
   end
 
   def restore(nil), do: :ok
 
   def restore(record) when is_map(record) do
-    GenServer.call(__MODULE__, {:restore, record})
+    # Chain rollback stays outside this server. The call only writes the index.
+    _ = sync_iota_head(record)
+    ConcreteRuntime.ServerCall.call(__MODULE__, {:restore, record})
   end
 
   def drop(did) when is_binary(did) do
     case Process.whereis(__MODULE__) do
       nil -> :ok
-      _ -> GenServer.call(__MODULE__, {:drop, did})
+      _ -> ConcreteRuntime.ServerCall.call(__MODULE__, {:drop, did})
     end
   end
 
   def create(principal_id, content, opts \\ []) do
-    GenServer.call(__MODULE__, {:create, principal_id, content, opts}, 60_000)
+    # Identity publish stays outside the server. The server only stores the index.
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(principal_id, "write-info"),
+         :ok <- ConcreteRuntime.Vault.require_usable(principal_id),
+         :ok <- require_ipfs(),
+         {:ok, checkpoint} <- optional_iota_checkpoint(),
+         {:ok, draft} <- build_new(principal_id, content, opts, checkpoint),
+         {:ok, named} <- attach_iota_identity(draft),
+         :ok <- store_staged(named),
+         {:ok, public} <- hydrate(named) do
+      {:ok, public}
+    end
   end
 
   def advance(principal_id, did, content, opts \\ []) do
-    GenServer.call(__MODULE__, {:advance, principal_id, did, content, opts}, 60_000)
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(principal_id, "write-info"),
+         :ok <- ConcreteRuntime.Vault.require_usable(principal_id),
+         :ok <- require_ipfs(),
+         obj when not is_nil(obj) <- index_get(did),
+         :ok <- require_write(obj, principal_id),
+         {:ok, checkpoint} <- optional_iota_checkpoint(),
+         {:ok, updated} <- build_advance(obj, principal_id, content, opts, checkpoint),
+         {:ok, named} <- sync_iota_head(updated),
+         :ok <- store_staged(named),
+         {:ok, public} <- hydrate(named) do
+      {:ok, public}
+    else
+      nil -> {:error, :not_found}
+      {:error, _} = err -> err
+    end
   end
 
   def add_link(principal_id, did, to_did, _to_cid \\ nil) do
@@ -61,38 +90,93 @@ defmodule ConcreteRuntime.InfoObjects do
   end
 
   def append_wendy(actor_id, did, entry) when is_map(entry) do
-    GenServer.call(__MODULE__, {:append_wendy, actor_id, did, entry}, 60_000)
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "write-info"),
+         obj when not is_nil(obj) <- index_get(did),
+         :ok <- require_link_write(obj, actor_id),
+         :ok <- require_ipfs(),
+         {:ok, staged} <- stage_links(obj, put_wendy(Map.get(obj, :entries, []), entry)),
+         {:ok, named} <- sync_iota_head(staged),
+         :ok <- store_staged(named) do
+      :ok
+    else
+      nil -> {:error, :not_found}
+      {:error, _} = err -> err
+    end
   end
 
   def replace_links(actor_id, did, entries) when is_list(entries) do
-    GenServer.call(__MODULE__, {:replace_links, actor_id, did, entries}, 60_000)
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "write-info"),
+         obj when not is_nil(obj) <- index_get(did),
+         :ok <- require_write(obj, actor_id),
+         :ok <- require_ipfs(),
+         {:ok, staged} <- stage_links(obj, entries),
+         {:ok, named} <- sync_iota_head(staged),
+         :ok <- store_staged(named) do
+      :ok
+    else
+      nil -> {:error, :not_found}
+      {:error, _} = err -> err
+    end
   end
 
   @doc false
   def stage_replace_links(actor_id, did, entries) when is_list(entries) do
-    GenServer.call(__MODULE__, {:stage_replace, actor_id, did, entries}, 60_000)
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "write-info"),
+         obj when not is_nil(obj) <- index_get(did),
+         :ok <- require_write(obj, actor_id),
+         :ok <- require_ipfs(),
+         {:ok, staged} <- stage_links(obj, entries) do
+      {:ok, plan(staged)}
+    else
+      nil -> {:error, :not_found}
+      {:error, _} = err -> err
+    end
   end
 
   @doc false
   def stage_append_wendy(actor_id, did, entry) when is_map(entry) do
-    GenServer.call(__MODULE__, {:stage_append, actor_id, did, entry}, 60_000)
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "write-info"),
+         obj when not is_nil(obj) <- index_get(did),
+         :ok <- require_link_write(obj, actor_id),
+         :ok <- require_ipfs(),
+         {:ok, staged} <- stage_links(obj, put_wendy(Map.get(obj, :entries, []), entry)) do
+      {:ok, plan(staged)}
+    else
+      nil -> {:error, :not_found}
+      {:error, _} = err -> err
+    end
   end
 
   @doc false
   def store_staged(record) when is_map(record) do
-    GenServer.call(__MODULE__, {:store_staged, record})
+    ConcreteRuntime.ServerCall.call(__MODULE__, {:store_staged, record})
   end
 
   def add_reader(principal_id, did, public_key) do
-    GenServer.call(__MODULE__, {:add_reader, principal_id, did, public_key})
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(principal_id, "write-info"),
+         obj when not is_nil(obj) <- index_get(did),
+         :ok <- require_write(obj, principal_id),
+         :ok <- require_ipfs(),
+         {:ok, staged} <-
+           stage_read(obj, put_principal(Map.get(obj, :read_entries, []), public_key)),
+         {:ok, named} <- sync_iota_head(staged),
+         :ok <- store_staged(named) do
+      :ok
+    else
+      nil -> {:error, :not_found}
+      {:error, _} = err -> err
+    end
   end
 
   def index_get(did) when is_binary(did) do
-    GenServer.call(__MODULE__, {:index_get, did})
+    ConcreteRuntime.ServerCall.call(__MODULE__, {:index_get, did})
   end
 
   def all_dids do
-    GenServer.call(__MODULE__, :all_dids)
+    case ConcreteRuntime.ServerCall.call(__MODULE__, :all_dids) do
+      {:error, _} -> []
+      dids -> dids
+    end
   end
 
   def link_permitted?(obj, actor_id) when is_map(obj) and is_binary(actor_id) do
@@ -153,8 +237,6 @@ defmodule ConcreteRuntime.InfoObjects do
       end
 
     persist!(s.path, objects)
-    # A refused publish puts the ContentHead back on the commit that was current.
-    _ = sync_iota_head(record)
     {:reply, :ok, %{s | objects: objects}}
   end
 
@@ -417,6 +499,22 @@ defmodule ConcreteRuntime.InfoObjects do
 
   defp plan(obj) do
     %{did: api_did(obj), head_cid: obj.head_cid, record: obj}
+  end
+
+  defp stage_read(obj, read_entries) do
+    with {:ok, read_entries} <- ConcreteRuntime.AccessEntries.ensure_non_empty(read_entries),
+         :ok <- ConcreteRuntime.AccessEntries.validate(read_entries),
+         {:ok, head_cid, _} <- head_for_read(obj),
+         {:ok, new_head} <- ConcreteRuntime.Commit.advance(ipfs(), head_cid, read: read_entries),
+         {:ok, did_doc_cid} <- maybe_put_lab_did_doc(obj, new_head) do
+      {:ok,
+       Map.merge(obj, %{
+         head_cid: new_head,
+         did_doc_cid: did_doc_cid,
+         read_entries: read_entries,
+         updated_at: now()
+       })}
+    end
   end
 
   defp advance_read(obj, read_entries) do

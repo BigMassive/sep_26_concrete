@@ -89,6 +89,8 @@ defmodule ConcreteRuntime.WendyLinks do
   end
 
   defp fasten(actor_id, w, entry, snaps) do
+    ConcreteRuntime.Progress.note("Saving link")
+
     with {:ok, foreground} <-
            ConcreteRuntime.InfoObjects.stage_replace_links(actor_id, w.did, [entry]),
          {:ok, ends} <- stage_ends(actor_id, entry),

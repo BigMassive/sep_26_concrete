@@ -45,6 +45,7 @@ var _paper_parent: Node3D = null
 var _persona_list: VBoxContainer = null
 var _persona_name_edit: LineEdit = null
 var _persona_enter: Button = null
+var publish_label: Label = null
 
 
 func _ready() -> void:
@@ -57,6 +58,7 @@ func _ready() -> void:
 	_build_room()
 	_setup_console()
 	_setup_persona_hud()
+	_build_publish_hud()
 	fullscreen_button.pressed.connect(_toggle_fullscreen)
 	_sync_fullscreen_button()
 	_setup_multiplayer()
@@ -839,6 +841,25 @@ func _w1_skip_names(operator: Player) -> Dictionary:
 	if operator != null and not str(operator.persona_name).is_empty():
 		skip[str(operator.persona_name)] = true
 	return skip
+
+
+func set_publish_status(text: String) -> void:
+	if publish_label == null:
+		return
+	publish_label.text = text
+	publish_label.visible = text != ""
+
+
+func _build_publish_hud() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	publish_label = Label.new()
+	publish_label.position = Vector2(24, 16)
+	publish_label.add_theme_font_size_override("font_size", 22)
+	publish_label.add_theme_color_override("font_color", Color(0.95, 0.88, 0.55))
+	publish_label.visible = false
+	layer.add_child(publish_label)
 
 
 func _setup_persona_hud() -> void:

@@ -23,6 +23,7 @@ defmodule ConcreteRuntime.Application do
           {ConcreteRuntime.UserDirectory, data_dir: data_dir},
           {ConcreteRuntime.DataObjects, data_dir: data_dir},
           {ConcreteRuntime.Session, []},
+          {ConcreteRuntime.Progress, []},
           {ConcreteRuntime.Workspaces, data_dir: data_dir},
           {Bandit, plug: ConcreteRuntime.API, scheme: :http, port: port}
         ]

@@ -20,15 +20,40 @@ defmodule ConcreteRuntime.DataObjects do
   end
 
   def get(actor_id, did) when is_binary(actor_id) and is_binary(did) do
-    GenServer.call(__MODULE__, {:get, actor_id, did}, 30_000)
+    ConcreteRuntime.ServerCall.call(__MODULE__, {:get, actor_id, did})
   end
 
   def create(actor_id, label, payload, links \\ [], opts \\ []) do
-    GenServer.call(__MODULE__, {:create, actor_id, label, payload, links, opts}, 60_000)
+    _ = {label, links}
+
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "mutate"),
+         :ok <- require_ipfs(),
+         {:ok, draft} <-
+           write_draft(
+             payload,
+             Keyword.get(opts, :read_holders, :members),
+             Keyword.get(opts, :write_holders, :bootstrap)
+           ),
+         {:ok, named} <- attach_name(draft),
+         :ok <- store_staged(named) do
+      {:ok, public(named)}
+    end
   end
 
   def update(actor_id, did, payload, links) do
-    GenServer.call(__MODULE__, {:update, actor_id, did, payload, links}, 60_000)
+    _ = links
+
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "mutate"),
+         rec when not is_nil(rec) <- record(did),
+         :ok <- require_ipfs(),
+         {:ok, draft} <- rewrite_draft(rec, payload),
+         {:ok, named} <- sync_head(draft),
+         :ok <- store_staged(named) do
+      {:ok, public(named)}
+    else
+      nil -> {:error, :not_found}
+      {:error, _} = err -> err
+    end
   end
 
   def add_link(actor_id, from_did, to_did, _to_cid \\ nil) do
@@ -41,21 +66,30 @@ defmodule ConcreteRuntime.DataObjects do
   end
 
   def append_wendy(actor_id, did, entry) when is_map(entry) do
-    GenServer.call(__MODULE__, {:append_wendy, actor_id, did, entry}, 60_000)
+    with {:ok, %{record: rec}} <- stage_append_wendy(actor_id, did, entry),
+         {:ok, named} <- sync_head(rec),
+         :ok <- store_staged(named),
+         {:ok, view} <- get(actor_id, named.did) do
+      {:ok, view}
+    end
   end
 
   @doc false
   def stage_append_wendy(actor_id, did, entry) when is_map(entry) do
-    GenServer.call(__MODULE__, {:stage_append, actor_id, did, entry}, 60_000)
+    ConcreteRuntime.ServerCall.call(__MODULE__, {:stage_append, actor_id, did, entry})
   end
 
   @doc false
   def store_staged(record) when is_map(record) do
-    GenServer.call(__MODULE__, {:store_staged, record})
+    ConcreteRuntime.ServerCall.call(__MODULE__, {:store_staged, record})
   end
 
   def user_list_payload(did) when is_binary(did) do
-    GenServer.call(__MODULE__, {:user_list, did})
+    case ConcreteRuntime.ServerCall.call(__MODULE__, {:user_list, did}) do
+      {:ok, ids} = ok when is_list(ids) -> ok
+      {:error, _} = err -> err
+      _ -> {:error, :not_a_user_list}
+    end
   end
 
   def d1_pubkeys do
@@ -68,7 +102,10 @@ defmodule ConcreteRuntime.DataObjects do
   end
 
   def all_dids do
-    GenServer.call(__MODULE__, :all_dids)
+    case ConcreteRuntime.ServerCall.call(__MODULE__, :all_dids) do
+      {:error, _} -> []
+      dids -> dids
+    end
   end
 
   def early_data?(did) when is_binary(did) do
@@ -84,19 +121,23 @@ defmodule ConcreteRuntime.DataObjects do
   def early_data?(_), do: false
 
   def snapshot(did) when is_binary(did) do
-    GenServer.call(__MODULE__, {:snapshot, did})
+    case ConcreteRuntime.ServerCall.call(__MODULE__, {:snapshot, did}) do
+      {:error, _} -> nil
+      rec -> rec
+    end
   end
 
   def restore(nil), do: :ok
 
   def restore(record) when is_map(record) do
-    GenServer.call(__MODULE__, {:restore, record})
+    _ = sync_head(record)
+    ConcreteRuntime.ServerCall.call(__MODULE__, {:restore, record})
   end
 
   def drop(did) when is_binary(did) do
     case Process.whereis(__MODULE__) do
       nil -> :ok
-      _ -> GenServer.call(__MODULE__, {:drop, did})
+      _ -> ConcreteRuntime.ServerCall.call(__MODULE__, {:drop, did})
     end
   end
 
@@ -112,19 +153,25 @@ defmodule ConcreteRuntime.DataObjects do
   end
 
   def member_d1(public_key) when is_binary(public_key) do
-    GenServer.call(__MODULE__, {:member_d1, public_key})
+    ConcreteRuntime.ServerCall.call(__MODULE__, {:member_d1, public_key})
   end
 
   def check_pin(public_key, pin) when is_binary(public_key) and is_binary(pin) do
-    GenServer.call(__MODULE__, {:check_pin, public_key, pin})
+    ConcreteRuntime.ServerCall.call(__MODULE__, {:check_pin, public_key, pin})
   end
 
   def usernames do
-    GenServer.call(__MODULE__, :usernames)
+    case ConcreteRuntime.ServerCall.call(__MODULE__, :usernames) do
+      names when is_list(names) -> names
+      _ -> []
+    end
   end
 
   def record(did) when is_binary(did) do
-    GenServer.call(__MODULE__, {:record, did})
+    case ConcreteRuntime.ServerCall.call(__MODULE__, {:record, did}) do
+      {:error, _} -> nil
+      rec -> rec
+    end
   end
 
   @impl true
@@ -289,8 +336,6 @@ defmodule ConcreteRuntime.DataObjects do
       end
 
     persist!(s.path, records)
-    # A refused publish puts the ContentHead back on the commit that was current.
-    _ = sync_head(record)
     {:reply, :ok, %{s | records: records}}
   end
 
@@ -391,6 +436,39 @@ defmodule ConcreteRuntime.DataObjects do
            ),
          {:ok, rec} <- attach_name(Map.put(rec0, :cid, cid)) do
       {:ok, rec}
+    end
+  end
+
+  defp write_draft(payload, read_holders, write_holders) do
+    payload = stringify_keys(payload)
+
+    rec0 = %{
+      kind: "data",
+      payload: payload,
+      entries: [],
+      links: [],
+      read_holders: read_holders,
+      write_holders: write_holders
+    }
+
+    with {:ok, cid} <-
+           ConcreteRuntime.Commit.write(ipfs(),
+             content: ConcreteRuntime.Commit.data_content(payload),
+             links: [],
+             parent: nil
+           ) do
+      {:ok, Map.put(rec0, :cid, cid)}
+    end
+  end
+
+  defp rewrite_draft(rec, payload) do
+    payload = stringify_keys(payload)
+
+    with {:ok, cid} <-
+           ConcreteRuntime.Commit.advance(ipfs(), rec.cid,
+             content: ConcreteRuntime.Commit.data_content(payload)
+           ) do
+      {:ok, %{rec | cid: cid, payload: payload}}
     end
   end
 

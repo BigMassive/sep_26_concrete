@@ -473,29 +473,47 @@ defmodule ConcreteRuntime.Workspaces do
 
   @impl true
   def handle_call({:genesis, attrs}, _from, s) do
-    case run_genesis(attrs) do
-      {:ok, result, workspaces} ->
-        persist!(s.path, workspaces)
-        {:reply, {:ok, result}, %{s | workspaces: workspaces}}
+    ConcreteRuntime.Progress.begin_work("Genesis")
 
-      {:error, reason} = err when reason in [:genesis_replay, :node_powered_off] ->
-        {:reply, err, s}
+    try do
+      case run_genesis(attrs) do
+        {:ok, result, workspaces} ->
+          persist!(s.path, workspaces)
+          {:reply, {:ok, result}, %{s | workspaces: workspaces}}
 
-      {:error, {:iota_unavailable, _}} = err ->
-        {:reply, err, s}
+        {:error, reason} = err when reason in [:genesis_replay, :node_powered_off] ->
+          {:reply, err, s}
 
-      {:error, _} = err ->
-        wipe_attempt()
-        {:reply, err, %{s | workspaces: []}}
+        {:error, {:iota_unavailable, _}} = err ->
+          {:reply, err, s}
+
+        {:error, _} = err ->
+          wipe_attempt()
+          {:reply, err, %{s | workspaces: []}}
+      end
+    after
+      ConcreteRuntime.Progress.finish()
     end
   end
 
   def handle_call({:w1, actor_id, attrs}, _from, s) do
-    {:reply, run_w1(actor_id, attrs, s.workspaces), s}
+    ConcreteRuntime.Progress.begin_work("W1")
+
+    try do
+      {:reply, run_w1(actor_id, attrs, s.workspaces), s}
+    after
+      ConcreteRuntime.Progress.finish()
+    end
   end
 
   def handle_call({:w2, actor_id, attrs}, _from, s) do
-    {:reply, run_w2(actor_id, attrs), s}
+    ConcreteRuntime.Progress.begin_work("W2")
+
+    try do
+      {:reply, run_w2(actor_id, attrs), s}
+    after
+      ConcreteRuntime.Progress.finish()
+    end
   end
 
   def handle_call({:list, actor_id}, _from, s) do
@@ -594,10 +612,13 @@ defmodule ConcreteRuntime.Workspaces do
            ),
          {:ok, ek} <- ConcreteRuntime.Lab.ek_public_key(),
          pin <- to_string(attrs[:pin] || attrs["pin"]),
+         :ok <- ConcreteRuntime.Progress.note("D1"),
          {:ok, d1} <-
            ConcreteRuntime.DataObjects.create(helen.id, "d1", %{pubkeys: [helen.id]}, []),
+         :ok <- ConcreteRuntime.Progress.note("D2"),
          {:ok, d2} <-
            ConcreteRuntime.DataObjects.create(helen.id, "d2", %{eks: [ek]}, []),
+         :ok <- ConcreteRuntime.Progress.note("D3"),
          {:ok, d3} <-
            ConcreteRuntime.DataObjects.create(
              helen.id,
@@ -605,6 +626,7 @@ defmodule ConcreteRuntime.Workspaces do
              %{pairs: [%{public_key: helen.id, username: helen.display_name}]},
              []
            ),
+         :ok <- ConcreteRuntime.Progress.note("D4"),
          {:ok, d4} <-
            ConcreteRuntime.DataObjects.create(
              helen.id,
@@ -613,6 +635,7 @@ defmodule ConcreteRuntime.Workspaces do
              [],
              read_holders: :bootstrap
            ),
+         :ok <- ConcreteRuntime.Progress.note("D5"),
          {:ok, d5} <-
            ConcreteRuntime.DataObjects.create(
              helen.id,
@@ -622,6 +645,7 @@ defmodule ConcreteRuntime.Workspaces do
              write_holders: [helen.id]
            ),
          ds <- [d1, d2, d3, d4, d5],
+         :ok <- ConcreteRuntime.Progress.note("G"),
          {:ok, g} <-
            ConcreteRuntime.InfoObjects.create(helen.id, "Circle of Trust",
              read_list: [helen.id],
@@ -708,6 +732,7 @@ defmodule ConcreteRuntime.Workspaces do
          {:ok, _} <- append_d1(actor_id, cot["d1_did"], alice.id),
          {:ok, _} <- append_d3(actor_id, cot["d3_did"], alice.id, username),
          {:ok, _} <- append_d4(actor_id, cot["d4_did"], alice.id, pin),
+         :ok <- ConcreteRuntime.Progress.note("Alice D5"),
          {:ok, d5} <-
            ConcreteRuntime.DataObjects.create(
              actor_id,
@@ -929,7 +954,8 @@ defmodule ConcreteRuntime.Workspaces do
   end
 
   defp seed_workspace(helen, id, title, layout) do
-    with {:ok, title_obj} <-
+    with :ok <- ConcreteRuntime.Progress.note("Workspace #{id}"),
+         {:ok, title_obj} <-
            ConcreteRuntime.InfoObjects.create(helen.id, title,
              read_list: [helen.id],
              write_list: [helen.id]
@@ -994,6 +1020,8 @@ defmodule ConcreteRuntime.Workspaces do
   end
 
   defp mint_named_leaf(actor_id, text, did, everyone) do
+    ConcreteRuntime.Progress.note("Leaf #{text}")
+
     case ConcreteRuntime.WendyLinks.leaf(actor_id, text, did, everyone: everyone) do
       {:ok, _} -> :ok
       {:error, _} = err -> err
@@ -1001,6 +1029,8 @@ defmodule ConcreteRuntime.Workspaces do
   end
 
   defp relate_ok(actor_id, left, right, everyone) do
+    ConcreteRuntime.Progress.note("Link")
+
     case ConcreteRuntime.WendyLinks.relate(actor_id, left, right, everyone: everyone) do
       {:ok, _} -> :ok
       {:error, _} = err -> err

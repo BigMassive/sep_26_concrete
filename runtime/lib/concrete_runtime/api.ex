@@ -121,6 +121,10 @@ defmodule ConcreteRuntime.API do
     send_json(conn, 200, ConcreteRuntime.Lab.status())
   end
 
+  get "/v1/progress" do
+    send_json(conn, 200, ConcreteRuntime.Progress.get())
+  end
+
   post "/v1/lab/power" do
     on = conn.body_params["on"]
 

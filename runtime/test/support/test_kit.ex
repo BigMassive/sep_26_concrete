@@ -90,6 +90,7 @@ defmodule ConcreteRuntime.TestKit do
       {ConcreteRuntime.UserDirectory, data_dir: dir},
       {ConcreteRuntime.DataObjects, data_dir: dir},
       {ConcreteRuntime.Session, []},
+      {ConcreteRuntime.Progress, []},
       {ConcreteRuntime.Workspaces, data_dir: dir}
     ]
   end
