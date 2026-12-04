@@ -41,4 +41,5 @@ ControllerCap object ids still need a store (file or wallet inventory) so the no
 - IOTA unavailability becomes create/advance failure (accepted under the happy-path lab assumption).
 - Beat 2 / 6 / Godot plaque primary DID is `did:iota:…` when Identity is configured.
 - Bootstrap cap remains an OTP membership check until a later ADR moves caps on-ledger.
+- [ADR 0011](0011-wendy-link-objects.md) drops `label` from the OTP index. Stage D’s “label” column is that earlier index shape. The chain ContentHead is still the only head. A refused Wendy-link moves any ContentHead that already moved back to the commit that was current. An OTP snapshot does not outrank that head.
 - CLI/PTB harness remains labelled lab; replacing it is not a prerequisite for A–D.

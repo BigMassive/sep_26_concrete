@@ -2,6 +2,7 @@
 
 - Status: **accepted**
 - Date: 2026-09-10
+- Superseded in part by [ADR 0011](0011-wendy-link-objects.md): decision 4 no longer puts `author_principal_id` on commit bytes, and decision 5 no longer forbids a commit graph on data. The pubkey encoding, the directory-as-data rule, and the ban on information read and write trees for data all stand. The decision text below is the original accepted text.
 - Relates: [ADR 0005](0005-bootstrap-capability.md) (bootstrap cap = anything/everywhere; gates **data** access), [ADR 0004](0004-world-state-supervisor.md) (Godot models people; OTP checks), [ADR 0007](0007-iota-did-head-authority.md) (`did:iota:…` **ContentHead** is **information** name → head; user-directory records are **data** that may still be named with `did:iota:…`)
 
 ## Context

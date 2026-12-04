@@ -86,10 +86,10 @@ For every task / storage / state change, three devices:
 
 Residue from Mar_25 Godot lab + site — keep **structure**, not the falsity harness:
 
-- Endpoints: `{DID, optional CID}` (empty CID ⇒ live head).
-- First-class edge in the commit **links** facet, not an inline hyperlink.
-- Bidirectional bookkeeping when relating A↔B.
-- Same permission / capability story as other information facets.
+- The Wendy-link is an information object. The links facet stores an entry: `wendy` plus one or two `{DID, commit CID}` ends. The CID is the ContentHead commit at link time, the version the user attached. The same entry is stored on the Wendy-link (foreground) and on each end (background).
+- First-class object, not an inline hyperlink.
+- Bidirectional bookkeeping when relating A↔B: both ends take the background entry, or the link is rolled back.
+- Read and write are the information read tree and write tree ([ADR 0011](decisions/0011-wendy-link-objects.md)).
 
 ## Explicitly deferred for this repo
 

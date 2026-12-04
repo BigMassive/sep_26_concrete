@@ -13,15 +13,17 @@ defmodule ConcreteRuntime.Workspaces do
   end
 
   def genesis(attrs) when is_map(attrs) do
-    GenServer.call(__MODULE__, {:genesis, attrs}, 120_000)
+    # Genesis publishes one Identity per data object, leaf, and relationship.
+    # Local IOTA does those one at a time, so the call outlives a two-minute wait.
+    GenServer.call(__MODULE__, {:genesis, attrs}, 900_000)
   end
 
   def introduce_user(actor_id, attrs) when is_binary(actor_id) and is_map(attrs) do
-    GenServer.call(__MODULE__, {:w1, actor_id, attrs}, 120_000)
+    GenServer.call(__MODULE__, {:w1, actor_id, attrs}, 900_000)
   end
 
   def write_info(actor_id, attrs) when is_binary(actor_id) and is_map(attrs) do
-    GenServer.call(__MODULE__, {:w2, actor_id, attrs}, 120_000)
+    GenServer.call(__MODULE__, {:w2, actor_id, attrs}, 900_000)
   end
 
   def list(actor_id) when is_binary(actor_id) do
@@ -622,11 +624,15 @@ defmodule ConcreteRuntime.Workspaces do
          ds <- [d1, d2, d3, d4, d5],
          {:ok, g} <-
            ConcreteRuntime.InfoObjects.create(helen.id, "Circle of Trust",
-             label: "G",
              read_list: [helen.id],
-             write_list: [helen.id],
-             links: Enum.map(ds, &%{did: &1.did, cid: nil})
+             write_list: [helen.id]
            ),
+         :ok <- mint_named_leaf(helen.id, "d1", d1.did, true),
+         :ok <- mint_named_leaf(helen.id, "d2", d2.did, true),
+         :ok <- mint_named_leaf(helen.id, "d3", d3.did, true),
+         :ok <- mint_named_leaf(helen.id, "d4", d4.did, true),
+         :ok <- mint_named_leaf(helen.id, "d5", d5.did, true),
+         :ok <- mint_named_leaf(helen.id, "G", g.did, false),
          :ok <- link_each(helen.id, ds, g.did),
          {:ok, w1} <- seed_workspace(helen, "w1", "Introduce user", w1_layout()),
          {:ok, w2} <- seed_workspace(helen, "w2", "Write information", w2_layout()),
@@ -670,7 +676,9 @@ defmodule ConcreteRuntime.Workspaces do
       d1: ConcreteRuntime.DataObjects.snapshot(cot["d1_did"]),
       d3: ConcreteRuntime.DataObjects.snapshot(cot["d3_did"]),
       d4: ConcreteRuntime.DataObjects.snapshot(cot["d4_did"]),
-      g: ConcreteRuntime.InfoObjects.snapshot(cot["g_did"])
+      g: ConcreteRuntime.InfoObjects.snapshot(cot["g_did"]),
+      data_dids: MapSet.new(ConcreteRuntime.DataObjects.all_dids()),
+      info_dids: MapSet.new(ConcreteRuntime.InfoObjects.all_dids())
     }
 
     case w1_apply(actor_id, attrs, cot, workspaces) do
@@ -705,11 +713,11 @@ defmodule ConcreteRuntime.Workspaces do
              actor_id,
              "d5",
              %{public_key: alice.id, username: username},
-             [%{did: cot["g_did"], cid: nil}],
+             [],
              write_holders: [alice.id]
            ),
-         :ok <-
-           ConcreteRuntime.InfoObjects.add_link(actor_id, cot["g_did"], d5.did, nil),
+         :ok <- mint_named_leaf(actor_id, "d5", d5.did, true),
+         :ok <- relate_ok(actor_id, cot["g_did"], d5.did, true),
          :ok <- add_reader_to_g(actor_id, cot["g_did"], alice.id),
          :ok <- ConcreteRuntime.Bootstrap.remember_d5(alice.id, d5.did),
          :ok <- grant_alice(actor_id, alice.id, workspaces) do
@@ -732,14 +740,17 @@ defmodule ConcreteRuntime.Workspaces do
     ConcreteRuntime.DataObjects.restore(snaps.d3)
     ConcreteRuntime.DataObjects.restore(snaps.d4)
     ConcreteRuntime.InfoObjects.restore(snaps.g)
-    drop_unknown_d5(known_d5)
+    drop_new_dids(snaps.data_dids, snaps.info_dids)
+    _ = known_d5
   end
 
-  defp drop_unknown_d5(known) do
-    Enum.each(ConcreteRuntime.DataObjects.dids_with_label("d5"), fn did ->
-      if did not in known do
-        ConcreteRuntime.DataObjects.drop(did)
-      end
+  defp drop_new_dids(known_data, known_info) do
+    Enum.each(ConcreteRuntime.DataObjects.all_dids(), fn did ->
+      if did not in known_data, do: ConcreteRuntime.DataObjects.drop(did)
+    end)
+
+    Enum.each(ConcreteRuntime.InfoObjects.all_dids(), fn did ->
+      if did not in known_info, do: ConcreteRuntime.InfoObjects.drop(did)
     end)
   end
 
@@ -760,17 +771,15 @@ defmodule ConcreteRuntime.Workspaces do
       writers = Enum.uniq(writers ++ [actor_id])
       d5_snap = ConcreteRuntime.DataObjects.snapshot(d5_did)
       target_snaps = Enum.map(link_dids, &snapshot_link_target/1)
+      known_info = MapSet.new(ConcreteRuntime.InfoObjects.all_dids())
 
       case w2_commit(actor_id, text, readers, writers, link_dids, d5_did) do
         {:ok, obj} ->
           {:ok, obj}
 
-        {:error, created_did, reason} ->
-          rollback_w2(created_did, d5_snap, target_snaps)
+        {:error, reason} ->
+          rollback_w2(known_info, d5_snap, target_snaps)
           {:error, reason}
-
-        {:error, _} = err ->
-          err
       end
     else
       nil -> {:error, :no_d5}
@@ -781,26 +790,29 @@ defmodule ConcreteRuntime.Workspaces do
 
   defp w2_commit(actor_id, text, readers, writers, link_dids, d5_did) do
     case ConcreteRuntime.InfoObjects.create(actor_id, text,
-           label: info_title(text),
            read_list: readers,
-           write_list: writers,
-           links: link_targets(link_dids, d5_did)
+           write_list: writers
          ) do
       {:error, _} = err ->
         err
 
       {:ok, obj} ->
-        with :ok <- link_others(actor_id, obj.did, link_dids),
-             :ok <- link_back(actor_id, d5_did, obj.did) do
-          {:ok, obj}
+        with :ok <- mint_named_leaf(actor_id, info_title(text), obj.did, false),
+             :ok <- relate_ok(actor_id, obj.did, d5_did, true),
+             :ok <- link_others(actor_id, obj.did, link_dids),
+             {:ok, fresh} <- ConcreteRuntime.InfoObjects.get(actor_id, obj.did) do
+          {:ok, fresh}
         else
-          {:error, reason} -> {:error, obj.did, reason}
+          {:error, reason} -> {:error, reason}
         end
     end
   end
 
-  defp rollback_w2(created_did, d5_snap, target_snaps) do
-    if is_binary(created_did), do: ConcreteRuntime.InfoObjects.drop(created_did)
+  defp rollback_w2(known_info, d5_snap, target_snaps) do
+    Enum.each(ConcreteRuntime.InfoObjects.all_dids(), fn did ->
+      if did not in known_info, do: ConcreteRuntime.InfoObjects.drop(did)
+    end)
+
     ConcreteRuntime.DataObjects.restore(d5_snap)
 
     Enum.each(target_snaps, fn snap ->
@@ -919,23 +931,26 @@ defmodule ConcreteRuntime.Workspaces do
   defp seed_workspace(helen, id, title, layout) do
     with {:ok, title_obj} <-
            ConcreteRuntime.InfoObjects.create(helen.id, title,
-             label: "workspace-title-#{id}",
              read_list: [helen.id],
              write_list: [helen.id]
            ),
+         :ok <- mint_named_leaf(helen.id, "workspace-title-#{id}", title_obj.did, false),
          {:ok, data} <-
            ConcreteRuntime.DataObjects.create(
              helen.id,
              "workspace",
              %{workspace_id: id, locked: layout["locked"], layout: layout},
-             [%{did: title_obj.did, cid: nil}]
+             []
            ),
-         :ok <- ConcreteRuntime.InfoObjects.add_link(helen.id, title_obj.did, data.did, nil) do
+         :ok <- mint_named_leaf(helen.id, "workspace", data.did, true),
+         :ok <- relate_ok(helen.id, title_obj.did, data.did, true) do
+      live = ConcreteRuntime.DataObjects.record(data.did)
+
       {:ok,
        %{
          id: id,
          data_did: data.did,
-         data_cid: data.cid,
+         data_cid: (live && live.cid) || data.cid,
          title_did: title_obj.did,
          locked: layout["locked"] == true,
          system: false,
@@ -978,10 +993,24 @@ defmodule ConcreteRuntime.Workspaces do
     :ok
   end
 
+  defp mint_named_leaf(actor_id, text, did, everyone) do
+    case ConcreteRuntime.WendyLinks.leaf(actor_id, text, did, everyone: everyone) do
+      {:ok, _} -> :ok
+      {:error, _} = err -> err
+    end
+  end
+
+  defp relate_ok(actor_id, left, right, everyone) do
+    case ConcreteRuntime.WendyLinks.relate(actor_id, left, right, everyone: everyone) do
+      {:ok, _} -> :ok
+      {:error, _} = err -> err
+    end
+  end
+
   defp link_each(actor_id, ds, g_did) do
     Enum.reduce_while(ds, :ok, fn d, :ok ->
-      case ConcreteRuntime.DataObjects.add_link(actor_id, d.did, g_did, nil) do
-        {:ok, _} -> {:cont, :ok}
+      case relate_ok(actor_id, g_did, d.did, true) do
+        :ok -> {:cont, :ok}
         {:error, _} = err -> {:halt, err}
       end
     end)
@@ -1031,13 +1060,6 @@ defmodule ConcreteRuntime.Workspaces do
 
   defp names_to_keys(_), do: {:error, :unknown_username}
 
-  defp link_targets(link_dids, d5_did) do
-    [d5_did | List.wrap(link_dids)]
-    |> Enum.reject(&(&1 in [nil, ""]))
-    |> Enum.uniq()
-    |> Enum.map(&%{did: &1, cid: nil})
-  end
-
   defp link_others(actor_id, new_did, link_dids) do
     Enum.reduce_while(link_dids, :ok, fn did, :ok ->
       case maybe_link_other(actor_id, new_did, did) do
@@ -1050,26 +1072,12 @@ defmodule ConcreteRuntime.Workspaces do
   defp maybe_link_other(_actor, _new_did, link) when link in [nil, ""], do: :ok
 
   defp maybe_link_other(actor_id, new_did, link_did) do
-    result =
-      case ConcreteRuntime.DataObjects.record(link_did) do
-        rec when is_map(rec) ->
-          ConcreteRuntime.DataObjects.add_link(actor_id, link_did, new_did, nil)
+    everyone = ConcreteRuntime.DataObjects.early_data?(link_did)
 
-        _ ->
-          ConcreteRuntime.InfoObjects.add_link(actor_id, link_did, new_did, nil)
-      end
-
-    case result do
-      :ok -> :ok
+    case ConcreteRuntime.WendyLinks.relate(actor_id, new_did, link_did, everyone: everyone) do
       {:ok, _} -> :ok
+      {:error, {:link_refused, _, _}} = err -> err
       {:error, reason} -> {:error, {:link_refused, link_did, reason}}
-    end
-  end
-
-  defp link_back(actor_id, from_did, to_did) do
-    case ConcreteRuntime.DataObjects.add_link(actor_id, from_did, to_did, nil) do
-      {:ok, _} -> :ok
-      {:error, reason} -> {:error, {:link_refused, from_did, reason}}
     end
   end
 

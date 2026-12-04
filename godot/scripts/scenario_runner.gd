@@ -108,7 +108,7 @@ func _helen_genesis() -> String:
 
 
 func _wait_genesis() -> String:
-	var deadline := Time.get_ticks_msec() + 180000
+	var deadline := Time.get_ticks_msec() + 900000
 	while Time.get_ticks_msec() < deadline:
 		var console: NodeConsole = world.console
 		if console._pending.is_empty() and not console._busy:
@@ -177,7 +177,7 @@ func _wait_workspace(id: String) -> String:
 
 
 func _wait_w1() -> String:
-	var deadline := Time.get_ticks_msec() + 180000
+	var deadline := Time.get_ticks_msec() + 900000
 	while Time.get_ticks_msec() < deadline:
 		var console: NodeConsole = world.console
 		if console._pending.is_empty() and not console._busy:

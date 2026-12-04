@@ -12,6 +12,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IOTA_DATA="${ROOT}/lab/data/iota"
 PKG_FILE="${IOTA_DATA}/identity_pkg_id.txt"
 IOTA_IMG="${IOTA_IMAGE:-sep26_concrete/iota-localnet:v1.30.1}"
+# shellcheck source=iota-cli.sh
+source "${ROOT}/scripts/iota-cli.sh"
 
 [[ -f "${PKG_FILE}" ]] || {
   echo "missing ${PKG_FILE} — run ./scripts/identity-publish.sh first" >&2
@@ -38,11 +40,7 @@ else
 fi
 PTB+=(--move-call "${PKG_ID}::identity::new" doc @0x6)
 
-timeout --signal=TERM 50 docker run --rm --network host --entrypoint iota \
-  -e IOTA_CONFIG_DIR=/data/iota-config \
-  -v "${IOTA_DATA}:/data/iota-config" \
-  "${IOTA_IMG}" \
-  "${PTB[@]}" >"${RESP}" 2>"${ERR}" || {
+iota_cli "${PTB[@]}" >"${RESP}" 2>"${ERR}" || {
   echo "identity create PTB failed:" >&2
   cat "${ERR}" >&2
   tail -n 40 "${RESP}" >&2

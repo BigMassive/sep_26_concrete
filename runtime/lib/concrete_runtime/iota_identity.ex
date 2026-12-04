@@ -260,6 +260,27 @@ defmodule ConcreteRuntime.IotaIdentity do
     end
   end
 
+  @doc """
+  Move several ContentHeads in one transaction. Each pair is `{did, head_cid}`.
+  One Wendy-link used to pay a transaction per end. The chain move is atomic:
+  either every named head moves, or none do.
+  """
+  def update_heads([]), do: :ok
+
+  def update_heads(pairs) when is_list(pairs) do
+    if not configured?() do
+      :ok
+    else
+      script = Path.join(repo_root(), "scripts/identity-update-many.sh")
+
+      with {:ok, specs} <- pack_head_updates(pairs),
+           {:ok, _} <- run_script(script, %{"IDENTITY_UPDATES" => Jason.encode!(specs)}),
+           :ok <- confirm_heads(pairs) do
+        :ok
+      end
+    end
+  end
+
   def update_head(did, head_cid) when is_binary(did) and is_binary(head_cid) do
     script = Path.join(repo_root(), "scripts/identity-update.sh")
 
@@ -300,6 +321,50 @@ defmodule ConcreteRuntime.IotaIdentity do
             end
         end
     end
+  end
+
+  defp pack_head_updates(pairs) do
+    heads = load_heads()
+
+    Enum.reduce_while(pairs, {:ok, []}, fn {did, cid}, {:ok, acc} ->
+      case Map.get(heads, did) do
+        nil ->
+          {:halt, {:error, {:unknown_identity, did}}}
+
+        meta ->
+          case pack_hex(head_cid: cid) do
+            {:ok, hex} ->
+              {:cont,
+               {:ok,
+                acc ++
+                  [
+                    %{
+                      "object_id" => meta["identity_object_id"],
+                      "controller_cap_id" => meta["controller_cap_id"],
+                      "doc_hex" => hex
+                    }
+                  ]}}
+
+            {:error, _} = err ->
+              {:halt, err}
+          end
+      end
+    end)
+  end
+
+  defp confirm_heads(pairs) do
+    Enum.reduce_while(pairs, :ok, fn {did, cid}, :ok ->
+      case resolve(did) do
+        {:ok, resolved} ->
+          case match_on_chain_head(resolved, cid) do
+            :ok -> {:cont, :ok}
+            other -> {:halt, other}
+          end
+
+        other ->
+          {:halt, other}
+      end
+    end)
   end
 
   defp decode_on_chain_doc(obj, did) do

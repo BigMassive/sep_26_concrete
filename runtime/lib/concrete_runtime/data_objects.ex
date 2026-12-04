@@ -1,18 +1,15 @@
 defmodule ConcreteRuntime.DataObjects do
   @moduledoc """
-  Named **data** (stable DID, updatable CID, Wendy-link set). Not plaques:
-  no commit graph / content-read-write information facets.
+  Named **data**. The ContentHead is a `ConcreteCommit` with a content tree,
+  a links tree, and a parent (ADR 0011). There is no read tree and no write
+  tree. Payload access stays `read_holders` / `write_holders` on this index.
 
-  Updating the payload = new IPFS bytes + same DID, and that needs the
-  payload-write holders (`write_permitted?/2`). D2 and D4 stay bootstrap.
-  A Wendy-link is not that write: `add_link/4` needs `write-info`, copies the
-  payload map unchanged, and stores `{DID, CID}` with an empty CID (live head).
-  D4 payload has a tight read cap (Helen/bootstrap + identity process).
+  Updating the payload writes a new commit whose parent is the previous
+  head. A Wendy-link is not that write: `append_wendy/3` needs `write-info`
+  and rewrites the links tree only. D4 payload has a tight read cap.
   Discovery sees markers only.
   """
   use GenServer
-
-  @blob_type "ConcreteDataObject"
 
   def start_link(opts) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -34,9 +31,57 @@ defmodule ConcreteRuntime.DataObjects do
     GenServer.call(__MODULE__, {:update, actor_id, did, payload, links}, 60_000)
   end
 
-  def add_link(actor_id, from_did, to_did, to_cid \\ nil) do
-    GenServer.call(__MODULE__, {:add_link, actor_id, from_did, to_did, to_cid}, 60_000)
+  def add_link(actor_id, from_did, to_did, _to_cid \\ nil) do
+    everyone = early_data?(from_did) or early_data?(to_did)
+
+    with {:ok, _} <-
+           ConcreteRuntime.WendyLinks.relate(actor_id, from_did, to_did, everyone: everyone) do
+      get(actor_id, from_did)
+    end
   end
+
+  def append_wendy(actor_id, did, entry) when is_map(entry) do
+    GenServer.call(__MODULE__, {:append_wendy, actor_id, did, entry}, 60_000)
+  end
+
+  @doc false
+  def stage_append_wendy(actor_id, did, entry) when is_map(entry) do
+    GenServer.call(__MODULE__, {:stage_append, actor_id, did, entry}, 60_000)
+  end
+
+  @doc false
+  def store_staged(record) when is_map(record) do
+    GenServer.call(__MODULE__, {:store_staged, record})
+  end
+
+  def user_list_payload(did) when is_binary(did) do
+    GenServer.call(__MODULE__, {:user_list, did})
+  end
+
+  def d1_pubkeys do
+    cot = ConcreteRuntime.Bootstrap.cot_index() || %{}
+
+    case user_list_payload(cot["d1_did"] || "") do
+      {:ok, ids} -> ids
+      _ -> []
+    end
+  end
+
+  def all_dids do
+    GenServer.call(__MODULE__, :all_dids)
+  end
+
+  def early_data?(did) when is_binary(did) do
+    cot = ConcreteRuntime.Bootstrap.cot_index() || %{}
+
+    indexed =
+      did in [cot["d1_did"], cot["d2_did"], cot["d3_did"], cot["d4_did"]] or
+        did in Map.values(cot["d5"] || %{})
+
+    indexed or workspace_data?(did)
+  end
+
+  def early_data?(_), do: false
 
   def snapshot(did) when is_binary(did) do
     GenServer.call(__MODULE__, {:snapshot, did})
@@ -60,14 +105,6 @@ defmodule ConcreteRuntime.DataObjects do
       nil -> :ok
       _ -> GenServer.call(__MODULE__, :reset)
     end
-  end
-
-  def find_by_label(label) when is_binary(label) do
-    GenServer.call(__MODULE__, {:find_by_label, label})
-  end
-
-  def dids_with_label(label) when is_binary(label) do
-    GenServer.call(__MODULE__, {:dids_with_label, label})
   end
 
   def lookup_username(username) when is_binary(username) do
@@ -128,7 +165,9 @@ defmodule ConcreteRuntime.DataObjects do
       read_holders = Keyword.get(opts, :read_holders, :members)
       write_holders = Keyword.get(opts, :write_holders, :bootstrap)
 
-      case write_new(actor_id, label, payload, links, read_holders, write_holders) do
+      _ = {label, links}
+
+      case write_new(actor_id, payload, read_holders, write_holders) do
         {:ok, rec} ->
           records = s.records ++ [rec]
           persist!(s.path, records)
@@ -146,7 +185,9 @@ defmodule ConcreteRuntime.DataObjects do
     with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "mutate"),
          rec when not is_nil(rec) <- find_record(s.records, did),
          :ok <- require_ipfs() do
-      case rewrite(rec, payload, links) do
+      _ = links
+
+      case rewrite(rec, payload) do
         {:ok, updated} ->
           records = replace(s.records, rec.did, updated)
           persist!(s.path, records)
@@ -161,15 +202,43 @@ defmodule ConcreteRuntime.DataObjects do
     end
   end
 
-  def handle_call({:add_link, actor_id, from_did, to_did, to_cid}, _from, s) do
+  def handle_call({:stage_append, actor_id, did, entry}, _from, s) do
     with :ok <- require_link(actor_id),
-         rec when not is_nil(rec) <- find_record(s.records, from_did),
+         rec when not is_nil(rec) <- find_record(s.records, did),
          :ok <- require_ipfs() do
-      link = %{did: to_did, cid: to_cid}
-      links = put_link(rec.links, link)
+      entries = put_wendy(Map.get(rec, :entries, []), entry)
 
-      # Same payload map. The new CID is the link set, not a payload write.
-      case rewrite(rec, rec.payload, links) do
+      case stage_links(rec, entries) do
+        {:ok, staged} ->
+          {:reply, {:ok, %{did: staged.did, head_cid: staged.cid, record: staged}}, s}
+
+        {:error, _} = err ->
+          {:reply, err, s}
+      end
+    else
+      nil -> {:reply, {:error, :not_found}, s}
+      {:error, _} = err -> {:reply, err, s}
+    end
+  end
+
+  def handle_call({:store_staged, record}, _from, s) do
+    records =
+      case find_record(s.records, record.did) do
+        nil -> s.records ++ [record]
+        _ -> replace(s.records, record.did, record)
+      end
+
+    persist!(s.path, records)
+    {:reply, :ok, %{s | records: records}}
+  end
+
+  def handle_call({:append_wendy, actor_id, did, entry}, _from, s) do
+    with :ok <- require_link(actor_id),
+         rec when not is_nil(rec) <- find_record(s.records, did),
+         :ok <- require_ipfs() do
+      entries = put_wendy(Map.get(rec, :entries, []), entry)
+
+      case advance_links(rec, entries) do
         {:ok, updated} ->
           records = replace(s.records, rec.did, updated)
           persist!(s.path, records)
@@ -184,6 +253,30 @@ defmodule ConcreteRuntime.DataObjects do
     end
   end
 
+  def handle_call({:user_list, did}, _from, s) do
+    reply =
+      case find_record(s.records, did) do
+        nil ->
+          {:error, :not_found}
+
+        rec ->
+          case ConcreteRuntime.Commit.load(ipfs(), rec.cid) do
+            {:ok, %{content: %{"payload" => payload}}} when is_map(payload) ->
+              ids = payload["users"] || payload["pubkeys"] || []
+              if is_list(ids), do: {:ok, ids}, else: {:error, :not_a_user_list}
+
+            _ ->
+              {:error, :not_a_user_list}
+          end
+      end
+
+    {:reply, reply, s}
+  end
+
+  def handle_call(:all_dids, _from, s) do
+    {:reply, Enum.map(s.records, & &1.did), s}
+  end
+
   def handle_call({:snapshot, did}, _from, s) do
     {:reply, find_record(s.records, did), s}
   end
@@ -196,6 +289,8 @@ defmodule ConcreteRuntime.DataObjects do
       end
 
     persist!(s.path, records)
+    # A refused publish puts the ContentHead back on the commit that was current.
+    _ = sync_head(record)
     {:reply, :ok, %{s | records: records}}
   end
 
@@ -210,16 +305,8 @@ defmodule ConcreteRuntime.DataObjects do
     {:reply, :ok, %{s | records: []}}
   end
 
-  def handle_call({:find_by_label, label}, _from, s) do
-    {:reply, Enum.find(s.records, &(&1.label == label)), s}
-  end
-
-  def handle_call({:dids_with_label, label}, _from, s) do
-    {:reply, for(r <- s.records, r.label == label, do: r.did), s}
-  end
-
   def handle_call({:lookup_username, username}, _from, s) do
-    d3 = Enum.find(s.records, &(&1.label == "d3"))
+    d3 = cot_record(s.records, "d3_did")
 
     reply =
       case d3 &&
@@ -241,7 +328,7 @@ defmodule ConcreteRuntime.DataObjects do
   end
 
   def handle_call({:member_d1, public_key}, _from, s) do
-    d1 = Enum.find(s.records, &(&1.label == "d1"))
+    d1 = cot_record(s.records, "d1_did")
     keys = (d1 && d1.payload["pubkeys"]) || (d1 && d1.payload[:pubkeys]) || []
 
     reply = if public_key in keys, do: :ok, else: {:error, :not_on_d1}
@@ -249,7 +336,7 @@ defmodule ConcreteRuntime.DataObjects do
   end
 
   def handle_call({:check_pin, public_key, pin}, _from, s) do
-    d4 = Enum.find(s.records, &(&1.label == "d4"))
+    d4 = cot_record(s.records, "d4_did")
 
     reply =
       case d4 &&
@@ -266,7 +353,7 @@ defmodule ConcreteRuntime.DataObjects do
   end
 
   def handle_call(:usernames, _from, s) do
-    d3 = Enum.find(s.records, &(&1.label == "d3"))
+    d3 = cot_record(s.records, "d3_did")
 
     names =
       (d3 &&
@@ -284,48 +371,66 @@ defmodule ConcreteRuntime.DataObjects do
     {:reply, find_record(s.records, did), s}
   end
 
-  defp write_new(actor_id, label, payload, links, read_holders, write_holders) do
+  defp write_new(_actor_id, payload, read_holders, write_holders) do
+    payload = stringify_keys(payload)
+
     rec0 = %{
-      label: label,
       kind: "data",
-      payload: stringify_keys(payload),
-      links: encode_links(links),
+      payload: payload,
+      entries: [],
+      links: [],
       read_holders: read_holders,
-      write_holders: write_holders,
-      created_by: actor_id
+      write_holders: write_holders
     }
 
-    blob = blob_map(rec0)
-
-    with {:ok, cid} <- ipfs().add_json(blob),
+    with {:ok, cid} <-
+           ConcreteRuntime.Commit.write(ipfs(),
+             content: ConcreteRuntime.Commit.data_content(payload),
+             links: [],
+             parent: nil
+           ),
          {:ok, rec} <- attach_name(Map.put(rec0, :cid, cid)) do
       {:ok, rec}
     end
   end
 
-  defp rewrite(rec, payload, links) do
-    updated = %{
-      rec
-      | payload: stringify_keys(payload),
-        links: encode_links(links)
-    }
+  defp rewrite(rec, payload) do
+    payload = stringify_keys(payload)
 
-    blob = blob_map(updated)
-
-    with {:ok, cid} <- ipfs().add_json(blob),
-         {:ok, named} <- sync_head(%{updated | cid: cid}) do
+    with {:ok, cid} <-
+           ConcreteRuntime.Commit.advance(ipfs(), rec.cid,
+             content: ConcreteRuntime.Commit.data_content(payload)
+           ),
+         {:ok, named} <- sync_head(%{rec | cid: cid, payload: payload}) do
       {:ok, named}
     end
   end
 
-  defp blob_map(rec) do
-    %{
-      "type" => @blob_type,
-      "kind" => "data",
-      "label" => rec.label,
-      "payload" => stringify_keys(rec.payload),
-      "links" => encode_links(rec.links)
-    }
+  defp advance_links(rec, entries) do
+    with {:ok, staged} <- stage_links(rec, entries),
+         {:ok, named} <- sync_head(staged) do
+      {:ok, named}
+    end
+  end
+
+  defp stage_links(rec, entries) do
+    with {:ok, cid} <- ConcreteRuntime.Commit.advance(ipfs(), rec.cid, links: entries) do
+      {:ok,
+       %{
+         rec
+         | cid: cid,
+           entries: entries,
+           links: ConcreteRuntime.Commit.project_links(entries, rec.did)
+       }}
+    end
+  end
+
+  defp put_wendy(entries, %{wendy: wendy} = entry) do
+    if Enum.any?(entries, &(&1.wendy == wendy)) do
+      Enum.map(entries, fn existing -> if existing.wendy == wendy, do: entry, else: existing end)
+    else
+      entries ++ [entry]
+    end
   end
 
   defp attach_name(rec) do
@@ -384,13 +489,15 @@ defmodule ConcreteRuntime.DataObjects do
 
   defp hydrate(rec) do
     with {:ok, cid, source} <- cid_for_read(rec),
-         {:ok, blob} <- ipfs().cat_json(cid) do
+         {:ok, loaded} <- ConcreteRuntime.Commit.load(ipfs(), cid) do
+      payload = loaded.content["payload"] || rec.payload
+
       {:ok,
        public(rec)
        |> Map.put(:cid, cid)
        |> Map.put(:cid_source, source)
-       |> Map.put(:payload, blob["payload"] || rec.payload)
-       |> Map.put(:links, encode_links(blob["links"] || rec.links))}
+       |> Map.put(:payload, payload)
+       |> Map.put(:links, ConcreteRuntime.Commit.project_links(loaded.links, rec.did))}
     end
   end
 
@@ -467,7 +574,7 @@ defmodule ConcreteRuntime.DataObjects do
       is_list(rec.write_holders) and actor_id in rec.write_holders ->
         :ok
 
-      rec.label == "d5" and (rec.payload["public_key"] || rec.payload[:public_key]) == actor_id ->
+      d5_owner?(rec, actor_id) ->
         :ok
 
       true ->
@@ -479,8 +586,18 @@ defmodule ConcreteRuntime.DataObjects do
     match?({:ok, _, _}, ConcreteRuntime.Bootstrap.authorize(actor_id, "mutate"))
   end
 
+  defp workspace_data?(did) do
+    case record(did) do
+      %{payload: payload} when is_map(payload) ->
+        Map.has_key?(payload, "workspace_id") or Map.has_key?(payload, :workspace_id)
+
+      _ ->
+        false
+    end
+  end
+
   defp d1_member?(records, actor_id) do
-    d1 = Enum.find(records, &(&1.label == "d1"))
+    d1 = cot_record(records, "d1_did")
     keys = (d1 && (d1.payload["pubkeys"] || d1.payload[:pubkeys] || [])) || []
     actor_id in keys
   end
@@ -488,7 +605,6 @@ defmodule ConcreteRuntime.DataObjects do
   defp marker(rec) do
     %{
       did: rec.did,
-      label: rec.label,
       kind: "data",
       marker: true,
       links: encode_links(rec.links)
@@ -500,7 +616,6 @@ defmodule ConcreteRuntime.DataObjects do
       did: rec.did,
       iota_did: iota_name(rec),
       cid: rec.cid,
-      label: rec.label,
       kind: "data",
       payload: rec.payload,
       links: encode_links(rec.links),
@@ -514,15 +629,6 @@ defmodule ConcreteRuntime.DataObjects do
   defp pairs(rec) do
     p = rec.payload["pairs"] || rec.payload[:pairs] || []
     p
-  end
-
-  defp put_link(links, %{did: did} = link) do
-    links = encode_links(links)
-
-    case Enum.find(links, &(&1.did == did)) do
-      nil -> links ++ [link]
-      _ -> Enum.map(links, fn l -> if l.did == did, do: link, else: l end)
-    end
   end
 
   defp encode_links(nil), do: []
@@ -547,6 +653,19 @@ defmodule ConcreteRuntime.DataObjects do
   defp stringify_val(list) when is_list(list), do: Enum.map(list, &stringify_val/1)
   defp stringify_val(map) when is_map(map), do: stringify_keys(map)
   defp stringify_val(other), do: other
+
+  defp cot_record(records, key) do
+    cot = ConcreteRuntime.Bootstrap.cot_index() || %{}
+    did = cot[key]
+    if is_binary(did), do: find_record(records, did), else: nil
+  end
+
+  defp d5_owner?(rec, actor_id) do
+    cot = ConcreteRuntime.Bootstrap.cot_index() || %{}
+    d5s = Map.values(cot["d5"] || %{})
+    key = rec.payload["public_key"] || rec.payload[:public_key]
+    rec.did in d5s and key == actor_id
+  end
 
   defp find_record(records, did) do
     Enum.find(records, fn r -> r.did == did or iota_name(r) == did end)
@@ -603,13 +722,12 @@ defmodule ConcreteRuntime.DataObjects do
       "did" => r.did,
       "iota_did" => iota_name(r),
       "cid" => r.cid,
-      "label" => r.label,
       "kind" => "data",
       "payload" => stringify_keys(r.payload),
+      "entries" => dump_entries(Map.get(r, :entries, [])),
       "links" => Enum.map(encode_links(r.links), fn l -> %{"did" => l.did, "cid" => l.cid} end),
       "read_holders" => encode_holders(r.read_holders),
       "write_holders" => encode_holders(Map.get(r, :write_holders, :bootstrap)),
-      "created_by" => Map.get(r, :created_by),
       "identity_object_id" => Map.get(r, :identity_object_id),
       "controller_cap_id" => Map.get(r, :controller_cap_id)
     }
@@ -620,16 +738,35 @@ defmodule ConcreteRuntime.DataObjects do
       did: m["did"],
       iota_did: m["iota_did"],
       cid: m["cid"],
-      label: m["label"],
       kind: "data",
       payload: m["payload"] || %{},
+      entries: load_entries(m["entries"] || []),
       links: encode_links(m["links"] || []),
       read_holders: decode_holders(m["read_holders"]),
       write_holders: decode_holders(m["write_holders"] || "bootstrap"),
-      created_by: m["created_by"],
       identity_object_id: m["identity_object_id"],
       controller_cap_id: m["controller_cap_id"]
     }
+  end
+
+  defp dump_entries(entries) do
+    Enum.map(entries, fn entry ->
+      %{
+        "wendy" => entry.wendy,
+        "ends" =>
+          Enum.map(entry.ends, fn ending -> %{"did" => ending.did, "cid" => ending.cid} end)
+      }
+    end)
+  end
+
+  defp load_entries(entries) do
+    Enum.map(entries, fn entry ->
+      %{
+        wendy: entry["wendy"],
+        ends:
+          Enum.map(entry["ends"] || [], fn ending -> %{did: ending["did"], cid: ending["cid"]} end)
+      }
+    end)
   end
 
   defp encode_holders(:bootstrap), do: "bootstrap"

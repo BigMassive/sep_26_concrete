@@ -114,7 +114,7 @@ if [[ "${GODOT_SCENARIO_WINDOW:-}" == "1" ]]; then
   fi
   pid="$(cat "${PIDFILE}")"
   echo "Pid: ${pid}" >&2
-  for _ in $(seq 1 180); do
+  for _ in $(seq 1 900); do
     if grep -q '"ok"' "${LOG}"; then
       grep '"ok"' "${LOG}"
       write_pins
@@ -129,17 +129,17 @@ if [[ "${GODOT_SCENARIO_WINDOW:-}" == "1" ]]; then
     fi
     sleep 1
   done
-  echo "No result after 180s. Godot pid ${pid} may still be running. Log: ${LOG}" >&2
+  echo "No result after 900s. Godot pid ${pid} may still be running. Log: ${LOG}" >&2
   exit 1
 fi
 
 args=(--headless "${args[@]}")
 set +e
-timeout --kill-after=10s 180s stdbuf -oL -eL "${GODOT_BIN}" "${args[@]}" 2>&1 | tee -a "${LOG}"
+timeout --kill-after=10s 900s stdbuf -oL -eL "${GODOT_BIN}" "${args[@]}" 2>&1 | tee -a "${LOG}"
 rc="${PIPESTATUS[0]}"
 set -e
 if [[ "${rc}" -eq 124 ]]; then
-  echo "Headless scenario produced no result after 180s. Tail of ${LOG}:" >&2
+  echo "Headless scenario produced no result after 900s. Tail of ${LOG}:" >&2
   tail -n 40 "${LOG}" >&2
   exit 124
 fi

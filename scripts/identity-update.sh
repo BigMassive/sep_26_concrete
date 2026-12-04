@@ -15,6 +15,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IOTA_DATA="${ROOT}/lab/data/iota"
 PKG_FILE="${IOTA_DATA}/identity_pkg_id.txt"
 IOTA_IMG="${IOTA_IMAGE:-sep26_concrete/iota-localnet:v1.30.1}"
+# shellcheck source=iota-cli.sh
+source "${ROOT}/scripts/iota-cli.sh"
 
 [[ -f "${PKG_FILE}" ]] || {
   echo "missing ${PKG_FILE} — run ./scripts/identity-publish.sh first" >&2
@@ -44,10 +46,7 @@ ERR=$(mktemp)
 cleanup() { rm -f "${RESP}" "${ERR}"; }
 trap cleanup EXIT
 
-timeout --signal=TERM 50 docker run --rm --network host --entrypoint iota \
-  -e IOTA_CONFIG_DIR=/data/iota-config \
-  -v "${IOTA_DATA}:/data/iota-config" \
-  "${IOTA_IMG}" \
+iota_cli \
   client ptb \
   --assign identity "@${OBJ}" \
   --assign cap "@${CAP}" \

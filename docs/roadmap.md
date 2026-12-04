@@ -24,7 +24,7 @@ Promote backlog items deliberately (stub → slice).
    - **A** — create/advance **fail closed** if the chain does not take the new head
    - **B** — reads hydrate from on-chain ContentHead → IPFS
    - **C** — new objects are `did:iota:…` only (lab DID only if Identity is unconfigured)
-   - **D** — OTP registry is an index (iota DID, ControllerCap id, label); not a second head
+   - **D** — OTP registry is an index (iota DID, ControllerCap id); not a second head. Labels left the index under [ADR 0011](decisions/0011-wendy-link-objects.md)
 3. **User cryptographic identity** — **accepted** ([ADR 0008](decisions/0008-user-crypto-identity.md)): stages **1–4 done**. Stage 5 later (signed mutates / vault).
 4. **Godot scenario worlds** — **accepted** ([ADR 0009](decisions/0009-godot-scenario-worlds.md), [docs/09](09-godot-scenario-worlds.md)): 3D room + session host; node console. A **playbook bot** is a headless peer (`godot-playbook.sh` is still a known red path). A **host scenario** drives the console in one process. Belief overlay later.
 5. **Helen / Alice CoT** — storyboard **accepted** ([docs/11](11-helen-alice-cot-beats.md)); the console play is in the veneer per [docs/12](12-helen-alice-build.md). `./scripts/godot-scenario.sh helen-alice` runs genesis through Alice login. Discovery and W2 stay on the console. Payments, real seL4, second node, 0008-5 still later.

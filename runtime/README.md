@@ -38,6 +38,7 @@ Requires lab IPFS (`./scripts/lab-up.sh`). When the Identity package is configur
 | GET | `/v1/info_objects` | List known objects |
 | GET | `/v1/info_object?did=…` | Current plaque (content + head) |
 | POST | `/v1/info_objects` | Create (King / bootstrap cap) |
-| POST | `/v1/info_objects/advance` | Advance head (cap-checked) |
+| POST | `/v1/info_objects/advance` | Advance head (cap-checked). A `message` field is ignored ([ADR 0011](../docs/decisions/0011-wendy-link-objects.md)) |
+| GET | `/v1/discovery?principal_id=…` | Mesh from the caller’s D5. Information titles are the first line of text. Edges run from each Wendy-link to its ends and carry `version_distance` |
 
 State: `lab/data/node/` (gitignored). Slice frozen (Phase 1). Identity: ADR 0007 A–D (fail closed, GET from chain, `did:iota:…`, index-only registry).

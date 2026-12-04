@@ -29,5 +29,6 @@ Suggested template:
 | [0008](0008-user-crypto-identity.md) | User cryptographic identity — external seed; ML-DSA-87 pubkey as truth | accepted |
 | [0009](0009-godot-scenario-worlds.md) | Godot scenario worlds — first-person veneer, node console, playbook bots | accepted |
 | [0010](0010-one-iota-instance-one-cot.md) | One IOTA instance, one Circle of Trust | accepted |
+| [0011](0011-wendy-link-objects.md) | Shared commit, versioned data, Wendy-link objects | accepted |
 
 Further open questions are listed in [03-architecture.md](../03-architecture.md).

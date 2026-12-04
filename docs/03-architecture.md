@@ -56,6 +56,7 @@ Record choices under `docs/decisions/` before coding:
 - [x] Name → head authority after Identity → **on-chain Identity DID doc**; OTP executor / cache ([ADR 0007](decisions/0007-iota-did-head-authority.md))
 - [x] One IOTA instance, one Circle of Trust; **G** is the single root on that instance; another CoT is another instance ([ADR 0010](decisions/0010-one-iota-instance-one-cot.md)). Chain refusal of a second root is not built yet.
 - [x] User cryptographic identity → **external FIPS 202 seed; HKDF/ML-DSA-87; pubkey as principal truth; `{pubkey, username}` as IPFS data + `did:iota`; bootstrap cap gates access** ([ADR 0008](decisions/0008-user-crypto-identity.md) accepted; stages 1–4 in lab; signatures/vault later)
+- [x] Shared commit for data and information; Wendy-link objects; read/write entries; pinned end commit → [ADR 0011](decisions/0011-wendy-link-objects.md)
 - [ ] Exact OTP process layout (index vs GenServer after 0007 D)
 - [ ] Bootstrap capability wire format (Move / DID-linked / …) when caps move on-ledger with Identity
 - [ ] Typed Identity client from BEAM (harness CLI/PTB remains until this pays rent)

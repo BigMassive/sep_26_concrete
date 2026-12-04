@@ -6,6 +6,9 @@ extends Control
 
 const BASE := "http://127.0.0.1:4000"
 const WIRE_COLOR := Color(0.62, 0.66, 0.72)
+const LINK_CURRENT := Color(0.45, 0.5, 0.58)
+const LINK_OLDER := Color(0.85, 0.55, 0.25)
+const LINK_OLDEST := Color(0.45, 0.18, 0.12)
 const GRAPH_FONT := 16
 ## Layout x/y were written for the smaller blocks. 1.5 leaves a gap without
 ## the spread of 2×. Applied on every workspace.
@@ -135,7 +138,7 @@ func _http_post(path: String, data: Dictionary, tag: String) -> void:
 		status_label.text = "HTTPRequest error: %s" % err
 
 
-func _on_http_completed(_result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+func _on_http_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	var text := body.get_string_from_utf8()
 	var tag := _pending
 	_pending = ""
@@ -145,7 +148,10 @@ func _on_http_completed(_result: int, code: int, _headers: PackedStringArray, bo
 	if code == 0:
 		if _busy:
 			_end_busy(false)
-			_show_status("Write dropped before OTP answered (chain publish timed out). OTP is still up — press Go / Commit again.")
+			if result == HTTPRequest.RESULT_TIMEOUT:
+				_show_status("Write dropped before OTP answered (chain publish timed out). OTP is still up — press Go / Commit again.")
+			else:
+				_show_status("Write failed: OTP closed the request before a response. Check the node log, then press Go / Commit again.")
 			return
 		_show_status("OTP unreachable at %s — run ./scripts/node-up.sh." % BASE)
 		_show_unreachable()
@@ -593,6 +599,25 @@ void fragment() {
 }
 """
 	return shader
+
+
+func _discovery_key() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	for pair_any in [["Data", KIND_COLORS["data"]], ["Information", KIND_COLORS["info"]], ["Current link", LINK_CURRENT], ["Older version", LINK_OLDER]]:
+		var pair: Array = pair_any
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 8)
+		var swatch := ColorRect.new()
+		swatch.custom_minimum_size = Vector2(18, 14)
+		swatch.color = pair[1]
+		line.add_child(swatch)
+		var lab := Label.new()
+		lab.text = str(pair[0])
+		lab.add_theme_font_size_override("font_size", 14)
+		line.add_child(lab)
+		row.add_child(line)
+	return row
 
 
 func _color_key() -> VBoxContainer:
@@ -1182,6 +1207,9 @@ func _show_link_picker(graph: Dictionary) -> void:
 	var note := _note("The highlighted node is the information object about to be written. Click an existing node to select or deselect a Wendy-link, then return to W2. This graph is not access control. A covering capability is still required to run W2.")
 	note.set_meta("link_picker_ui", true)
 	screen_host.add_child(note)
+	var key := _discovery_key()
+	key.set_meta("link_picker_ui", true)
+	screen_host.add_child(key)
 	var back := _btn("Back to W2", _close_link_picker)
 	back.set_meta("link_picker_ui", true)
 	screen_host.add_child(back)
@@ -1399,7 +1427,8 @@ func _show_discovery(graph: Dictionary) -> void:
 	_screen = "discovery"
 	var box := _vbox()
 	box.add_child(_heading("Discovery"))
-	box.add_child(_note("Walk from D5[user]. The layout settles. Click an info node to read it. Data = markers (no D4 bytes)."))
+	box.add_child(_note("Walk from D5[user]. The layout settles. Click an information node to read it. Data nodes are markers (no D4 bytes)."))
+	box.add_child(_discovery_key())
 	box.add_child(_btn("Exit to menu", _return_to_menu))
 	var split := HBoxContainer.new()
 	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1664,9 +1693,9 @@ class DiscoveryView extends Control:
 					continue
 				var e: Dictionary = e_any
 				if str(e.get("from", "")) == aid:
-					force += _spring(_pos.get(str(e.get("to", "")), pa) - pa)
+					force += _spring(_pos.get(str(e.get("to", "")), pa) - pa, str(e.get("kind", "")))
 				elif str(e.get("to", "")) == aid:
-					force += _spring(_pos.get(str(e.get("from", "")), pa) - pa)
+					force += _spring(_pos.get(str(e.get("from", "")), pa) - pa, str(e.get("kind", "")))
 			var v: Vector2 = _vel.get(aid, Vector2.ZERO)
 			# Keep most of the speed so a spring can carry a node past its
 			# rest point and pull it back. That is the small jiggle.
@@ -1704,7 +1733,14 @@ class DiscoveryView extends Control:
 			var a: Vector2 = _pos.get(str(e.get("from", "")), Vector2.ZERO)
 			var b: Vector2 = _pos.get(str(e.get("to", "")), Vector2.ZERO)
 			var picked := bool(e.get("picked", false))
-			var line_col := Color(0.95, 0.72, 0.35) if picked else Color(0.45, 0.5, 0.58)
+			var distance := int(e.get("version_distance", 0))
+			var line_col := LINK_CURRENT
+			if picked:
+				line_col = Color(0.95, 0.72, 0.35)
+			elif distance > 0:
+				# Darken through four steps. Older than that stays on the last shade.
+				var t := float(mini(distance, 4) - 1) / 3.0
+				line_col = LINK_OLDER.lerp(LINK_OLDEST, t)
 			draw_line(a, b, line_col, 2.5 if picked else 1.5)
 		for n_any in nodes:
 			if typeof(n_any) != TYPE_DICTIONARY:
@@ -1713,7 +1749,8 @@ class DiscoveryView extends Control:
 			var did := str(n.get("did", ""))
 			var p: Vector2 = _pos.get(did, Vector2.ZERO)
 			var kind := str(n.get("kind", "info"))
-			var col := Color(0.35, 0.72, 0.55) if kind == "info" else Color(0.75, 0.62, 0.32)
+			# Data and information stay distinct. A Wendy-link object is information.
+			var col := KIND_COLORS["data"] if kind == "data" else KIND_COLORS["info"]
 			if _pick and not bool(n.get("linkable", true)):
 				col = col.darkened(0.55)
 			if bool(n.get("pending", false)):
@@ -1742,11 +1779,17 @@ class DiscoveryView extends Control:
 			push.y = signf(sep.y if absf(sep.y) > 0.5 else 1.0) * (ay + pad) * 0.9
 		return push
 
-	func _spring(toward: Vector2) -> Vector2:
+	func _spring(toward: Vector2, kind: String) -> Vector2:
 		var dist := toward.length()
 		if dist < 1.0:
 			return Vector2.ZERO
-		return toward.normalized() * (dist - 190.0) * 0.012
+		# Temporary debugging: a Wendy-link rests close to each end it names.
+		var rest := 190.0
+		var gain := 0.012
+		if kind == "wendy-link":
+			rest = 72.0
+			gain = 0.06
+		return toward.normalized() * (dist - rest) * gain
 
 
 class GraphPicture extends Control:

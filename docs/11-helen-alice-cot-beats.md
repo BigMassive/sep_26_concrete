@@ -29,9 +29,13 @@ Godot remains veneer; durable mutates are OTP HTTP → IPFS + IOTA Identity ([AD
 | **Lab supervisor** | Harness god-view: `powered`, `boot_stage`, `zeroised`. Never holds bootstrap cap. |
 | **Node supervisor** | BEAM dynamic supervisor of **tasks** on the working node (vaults, identity process, storage children). |
 | **Use-vault** | Capability: only **that** principal may use **that** vault on this node. |
-| **Wendy-link** | Bidirectional `{DID, optional CID}` between **any** information **or** data names (Mar_26 IINL pair). Empty CID = live head. Fail closed if either name cannot take the link; the refused DID is named. A data link does not require that name's payload-write right. |
+| **Wendy-link** | Bidirectional link between **any** information **or** data names (Mar_26 IINL pair). Each end is `{DID, commit CID}`. The CID is that name’s ContentHead commit at the moment the link is written, so the link keeps the version the user attached after the name moves on. Fail closed: write the IPFS commits, then move the IOTA ContentHeads; if either name cannot take the link, roll those heads back to the commits that were current. The error names the refused DID. A data link does not require that name's payload-write right. |
 
-**Data vs information:** Data objects **do** have a stable DID and an updatable **CID** (and a **link set** for Wendy-links). They do **not** grow plaque commit-graph / content-read-write *information* facets. Updating data = new IPFS bytes + **same DID**, CID/head moved (ContentHead / IINL style).
+**Data vs information:** Both heads are a `ConcreteCommit`: content tree, links tree, and parent ([ADR 0011](decisions/0011-wendy-link-objects.md)). Updating either one writes a new commit whose parent is the previous commit and moves the same DID’s ContentHead. A reader who may read the name may walk that parent chain and use an older content tree. The live head stays put. Putting an old payload back on the name is a new commit whose content tree is the old one.
+
+Data has no read tree and no write tree. Who may read a payload stays `read_holders` / `write_holders` on the OTP index for the name. That current right covers every ancestor. Information adds a non-empty read tree and write tree. An entry is a principal, a `list` DID (the live head of a data object whose payload is users), or the marker `everyone` (every pubkey on this CoT’s D1, read live). The check passes if any entry matches. Helen’s **any** capability still covers a read or a write.
+
+Labels are not fields on the object. Each former label is a leaf Wendy-link whose text is that string. `G` still contains `Circle of Trust`. The leaf contains `G`.
 
 **Keys:** Product rule remains in-system **use-not-see**. **Labelled exception:** paper/bank (and genesis/import fields) may show human-readable keys. Godot must not keep seeds in `.tscn`.
 
@@ -105,7 +109,9 @@ Post-login surface: list runnable workspaces, start processes, **discovery**, **
 
 ## Discovery
 
-Force-directed graph. Edges = Wendy-links. Info vs data **icons**. Titles only. **Information:** only nodes this principal **may read**. **Data:** **markers** — existence, not bytes (especially D4). Naive OTP walk; start at **D5[user]** (and G if linked). Godot does not brute-force IPFS.
+Force-directed graph. For now, show the full mesh: data, information, and Wendy-link objects (those are information). An edge runs from the Wendy-link node to each end. Data and information use different colors. A link to the current head uses the current link color. A link to an older commit uses shades of one other color, darker as the parent-step count from the live head back to the pinned commit grows, through four steps. OTP sends that count as `version_distance`. Four or more steps, and a pin the walk does not reach, are both sent as 4. Godot does not walk the chain. An information node’s title is the first line of its text, trimmed and cut at 48 characters. A leaf’s text names the thing that leaf points at; the reader infers that along its edge. **Information:** only nodes this principal **may read**, including a Wendy-link object. **Data:** **markers** — existence, not bytes (especially D4). Naive OTP walk; start at **D5[user]** (and G if linked). Godot does not brute-force IPFS. A later view may replace this picture.
+
+Temporary, for debugging: a Wendy-link that ends on early data (D1–D5, including each later D5, and workspace data) has `everyone` on its read tree and the creating principal on its write tree. Every D1 member can see that node. The data payload stays behind that data object’s own holders. A Wendy-link that ends only on information does not get this marker. Revisit when the view becomes programmable.
 
 ## First-person beat (single play)
 

@@ -182,17 +182,117 @@ defmodule ConcreteRuntime.InfoObjectsIotaTest do
     refute Map.has_key?(indexed, :head_cid)
     refute Map.has_key?(indexed, :content_cid)
     refute Map.has_key?(indexed, :did_doc_cid)
+    refute Map.has_key?(indexed, :label)
 
     assert indexed == %{
              did: "did:iota:lab:0x1",
              iota_did: "did:iota:lab:0x1",
              identity_object_id: "0x1",
              controller_cap_id: "0xcap",
-             label: "plaque",
-             read_list: [],
-             write_list: [],
+             read_entries: [],
+             write_entries: [],
+             entries: [],
              links: []
            }
+  end
+
+  defmodule ChainIdentity do
+    def reset do
+      case :ets.whereis(:chain_identity_heads) do
+        :undefined -> :ets.new(:chain_identity_heads, [:named_table, :public, :set])
+        _ -> :ets.delete_all_objects(:chain_identity_heads)
+      end
+
+      :ok
+    end
+
+    def configured?, do: true
+
+    def create_and_publish(opts) do
+      cid = Keyword.fetch!(opts, :head_cid)
+      n = System.unique_integer([:positive])
+      did = "did:iota:lab:0x#{n}"
+      remember(did, cid)
+      {:ok, %{did: did, identity_object_id: "0x#{n}", controller_cap_id: "0xcap"}}
+    end
+
+    def require_on_chain_head(did, expected) do
+      with {:ok, resolved} <- resolve(did) do
+        ConcreteRuntime.IotaIdentity.match_on_chain_head(resolved, expected)
+      end
+    end
+
+    def update_head(did, cid) when is_binary(cid) do
+      remember(did, cid)
+      resolve(did)
+    end
+
+    def update_heads(pairs) when is_list(pairs) do
+      Enum.each(pairs, fn {did, cid} -> remember(did, cid) end)
+      :ok
+    end
+
+    def resolve(did) do
+      case :ets.lookup(:chain_identity_heads, did) do
+        [{^did, cid}] when is_binary(cid) ->
+          {:ok, %{did: did, head_source: "on_chain", head_cid: cid}}
+
+        _ ->
+          {:error, :unknown_identity}
+      end
+    end
+
+    defp remember(did, cid) do
+      :ets.insert(:chain_identity_heads, {did, cid})
+      :ok
+    end
+  end
+
+  test "configured Identity leaf updates a record that has no head_cid" do
+    alias ConcreteRuntime.TestKit
+
+    Application.put_env(:concrete_runtime, :ipfs, TestKit.FakeIPFS)
+    Application.put_env(:concrete_runtime, :iota_identity, ChainIdentity)
+    ChainIdentity.reset()
+    {:ok, _} = start_supervised(TestKit.Store)
+    TestKit.Store.reset()
+    dir = TestKit.tmp_dir()
+    Enum.each(TestKit.children(dir), &start_supervised!/1)
+
+    on_exit(fn ->
+      Application.delete_env(:concrete_runtime, :ipfs)
+      File.rm_rf(dir)
+    end)
+
+    :ok = ConcreteRuntime.Lab.set_powered(true)
+    helen = TestKit.helen_attrs()
+    assert {:ok, principal} = ConcreteRuntime.Bootstrap.begin_genesis(helen)
+    assert :ok = ConcreteRuntime.Vault.ensure_import(principal.id, helen.private_key)
+
+    assert {:ok, obj} =
+             ConcreteRuntime.InfoObjects.create(principal.id, "Circle of Trust",
+               read_list: [principal.id],
+               write_list: [principal.id]
+             )
+
+    assert String.starts_with?(obj.did, "did:iota:")
+    indexed = ConcreteRuntime.InfoObjects.index_get(obj.did)
+    refute Map.has_key?(indexed, :head_cid)
+
+    assert {:ok, leaf} =
+             ConcreteRuntime.WendyLinks.leaf(principal.id, "G", obj.did, everyone: false)
+
+    assert :ok =
+             ConcreteRuntime.InfoObjects.add_reader(
+               principal.id,
+               obj.did,
+               "mldsa87:alice-test-pk"
+             )
+
+    assert {:ok, fresh} = ConcreteRuntime.InfoObjects.get(principal.id, obj.did)
+    assert Enum.any?(fresh.links, &(&1.did == leaf.did))
+    assert "mldsa87:alice-test-pk" in fresh.read_list
+    refute Map.has_key?(ConcreteRuntime.InfoObjects.index_get(obj.did), :head_cid)
   end
 
   test "lab leftover index record keeps head_cid" do

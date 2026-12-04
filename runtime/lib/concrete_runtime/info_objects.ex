@@ -4,7 +4,9 @@ defmodule ConcreteRuntime.InfoObjects do
 
   Stages A–D (ADR 0007): Identity configured ⇒ fail-closed mutate, GET from
   ContentHead, API `did` is `did:iota:…`, and OTP persists an index
-  (iota DID, ControllerCap id, label) with no authoritative head.
+  (iota DID, ControllerCap id) with no authoritative head.
+  The head is a ConcreteCommit: content, links, read, and write trees (ADR 0011).
+  There is no commit message and no author on the commit.
   Without a package, keep the Phase 1 lab DID path (`did:concrete:lab:<id>`).
   Leftover lab-DID objects remain addressable.
   """
@@ -47,8 +49,38 @@ defmodule ConcreteRuntime.InfoObjects do
     GenServer.call(__MODULE__, {:advance, principal_id, did, content, opts}, 60_000)
   end
 
-  def add_link(principal_id, did, to_did, to_cid \\ nil) do
-    GenServer.call(__MODULE__, {:add_link, principal_id, did, to_did, to_cid}, 60_000)
+  def add_link(principal_id, did, to_did, _to_cid \\ nil) do
+    everyone =
+      ConcreteRuntime.DataObjects.early_data?(did) or
+        ConcreteRuntime.DataObjects.early_data?(to_did)
+
+    case ConcreteRuntime.WendyLinks.relate(principal_id, did, to_did, everyone: everyone) do
+      {:ok, _} -> :ok
+      other -> other
+    end
+  end
+
+  def append_wendy(actor_id, did, entry) when is_map(entry) do
+    GenServer.call(__MODULE__, {:append_wendy, actor_id, did, entry}, 60_000)
+  end
+
+  def replace_links(actor_id, did, entries) when is_list(entries) do
+    GenServer.call(__MODULE__, {:replace_links, actor_id, did, entries}, 60_000)
+  end
+
+  @doc false
+  def stage_replace_links(actor_id, did, entries) when is_list(entries) do
+    GenServer.call(__MODULE__, {:stage_replace, actor_id, did, entries}, 60_000)
+  end
+
+  @doc false
+  def stage_append_wendy(actor_id, did, entry) when is_map(entry) do
+    GenServer.call(__MODULE__, {:stage_append, actor_id, did, entry}, 60_000)
+  end
+
+  @doc false
+  def store_staged(record) when is_map(record) do
+    GenServer.call(__MODULE__, {:store_staged, record})
   end
 
   def add_reader(principal_id, did, public_key) do
@@ -57,6 +89,10 @@ defmodule ConcreteRuntime.InfoObjects do
 
   def index_get(did) when is_binary(did) do
     GenServer.call(__MODULE__, {:index_get, did})
+  end
+
+  def all_dids do
+    GenServer.call(__MODULE__, :all_dids)
   end
 
   def link_permitted?(obj, actor_id) when is_map(obj) and is_binary(actor_id) do
@@ -117,6 +153,8 @@ defmodule ConcreteRuntime.InfoObjects do
       end
 
     persist!(s.path, objects)
+    # A refused publish puts the ContentHead back on the commit that was current.
+    _ = sync_iota_head(record)
     {:reply, :ok, %{s | objects: objects}}
   end
 
@@ -130,20 +168,77 @@ defmodule ConcreteRuntime.InfoObjects do
     {:reply, find_object(s.objects, did), s}
   end
 
+  def handle_call(:all_dids, _from, s) do
+    {:reply, Enum.map(s.objects, & &1.did), s}
+  end
+
   def handle_call(:reset, _from, s) do
     persist!(s.path, [])
     {:reply, :ok, %{s | objects: []}}
   end
 
-  def handle_call({:add_link, principal_id, did, to_did, to_cid}, _from, s) do
+  def handle_call({:append_wendy, principal_id, did, entry}, _from, s) do
     with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(principal_id, "write-info"),
          obj when not is_nil(obj) <- find_object(s.objects, did),
          :ok <- require_link_write(obj, principal_id),
          :ok <- require_ipfs(),
          {:ok, updated} <-
-           rewrite_content(obj, principal_id, fn o ->
-             Map.put(o, :links, put_link(Map.get(o, :links, []), %{did: to_did, cid: to_cid}))
-           end) do
+           advance_links(obj, put_wendy(Map.get(obj, :entries, []), entry)) do
+      objects = replace_obj(s.objects, obj, updated)
+      persist!(s.path, objects)
+      {:reply, :ok, %{s | objects: objects}}
+    else
+      nil -> {:reply, {:error, :not_found}, s}
+      {:error, _} = err -> {:reply, err, s}
+    end
+  end
+
+  def handle_call({:stage_replace, principal_id, did, entries}, _from, s) do
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(principal_id, "write-info"),
+         obj when not is_nil(obj) <- find_object(s.objects, did),
+         :ok <- require_write(obj, principal_id),
+         :ok <- require_ipfs(),
+         {:ok, staged} <- stage_links(obj, entries) do
+      {:reply, {:ok, plan(staged)}, s}
+    else
+      nil -> {:reply, {:error, :not_found}, s}
+      {:error, _} = err -> {:reply, err, s}
+    end
+  end
+
+  def handle_call({:stage_append, principal_id, did, entry}, _from, s) do
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(principal_id, "write-info"),
+         obj when not is_nil(obj) <- find_object(s.objects, did),
+         :ok <- require_link_write(obj, principal_id),
+         :ok <- require_ipfs(),
+         {:ok, staged} <-
+           stage_links(obj, put_wendy(Map.get(obj, :entries, []), entry)) do
+      {:reply, {:ok, plan(staged)}, s}
+    else
+      nil -> {:reply, {:error, :not_found}, s}
+      {:error, _} = err -> {:reply, err, s}
+    end
+  end
+
+  def handle_call({:store_staged, record}, _from, s) do
+    stored = index_record(record)
+
+    objects =
+      case find_object(s.objects, stored.did) do
+        nil -> s.objects ++ [stored]
+        old -> replace_obj(s.objects, old, stored)
+      end
+
+    persist!(s.path, objects)
+    {:reply, :ok, %{s | objects: objects}}
+  end
+
+  def handle_call({:replace_links, principal_id, did, entries}, _from, s) do
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(principal_id, "write-info"),
+         obj when not is_nil(obj) <- find_object(s.objects, did),
+         :ok <- require_write(obj, principal_id),
+         :ok <- require_ipfs(),
+         {:ok, updated} <- advance_links(obj, entries) do
       objects = replace_obj(s.objects, obj, updated)
       persist!(s.path, objects)
       {:reply, :ok, %{s | objects: objects}}
@@ -159,9 +254,7 @@ defmodule ConcreteRuntime.InfoObjects do
          :ok <- require_write(obj, principal_id),
          :ok <- require_ipfs(),
          {:ok, updated} <-
-           rewrite_content(obj, principal_id, fn o ->
-             Map.put(o, :read_list, Enum.uniq((Map.get(o, :read_list) || []) ++ [public_key]))
-           end) do
+           advance_read(obj, put_principal(Map.get(obj, :read_entries, []), public_key)) do
       objects = replace_obj(s.objects, obj, updated)
       persist!(s.path, objects)
       {:reply, :ok, %{s | objects: objects}}
@@ -227,37 +320,37 @@ defmodule ConcreteRuntime.InfoObjects do
   end
 
   defp build_new(principal_id, content, opts, checkpoint) do
-    label = Keyword.get(opts, :label) || "info"
-    message = Keyword.get(opts, :message) || "initial commit"
-    read_list = Keyword.get(opts, :read_list) || [principal_id]
-    write_list = Keyword.get(opts, :write_list) || [principal_id]
-    links = encode_links(Keyword.get(opts, :links, []))
+    read_entries =
+      Keyword.get(opts, :read_entries) ||
+        ConcreteRuntime.AccessEntries.from_principals(Keyword.get(opts, :read_list) || [])
 
-    with {:ok, content_cid} <-
-           ipfs().add_json(%{
-             "type" => "ConcreteContentBlob",
-             "text" => content,
-             "read_list" => read_list,
-             "write_list" => write_list,
-             "links" => links_json(links)
-           }),
-         commit = %{
-           "type" => "ConcreteCommit",
-           "message" => message,
-           "content_cid" => content_cid,
-           "parent_cid" => nil,
-           "author_principal_id" => principal_id
-         },
-         {:ok, head_cid} <- ipfs().add_json(commit) do
+    write_entries =
+      Keyword.get(opts, :write_entries) ||
+        ConcreteRuntime.AccessEntries.from_principals(Keyword.get(opts, :write_list) || [])
+
+    read_entries = ConcreteRuntime.AccessEntries.with_creator(read_entries, principal_id)
+    write_entries = ConcreteRuntime.AccessEntries.with_creator(write_entries, principal_id)
+
+    with {:ok, read_entries} <- ConcreteRuntime.AccessEntries.ensure_non_empty(read_entries),
+         {:ok, write_entries} <- ConcreteRuntime.AccessEntries.ensure_non_empty(write_entries),
+         :ok <- ConcreteRuntime.AccessEntries.validate(read_entries),
+         :ok <- ConcreteRuntime.AccessEntries.validate(write_entries),
+         {:ok, head_cid} <-
+           ConcreteRuntime.Commit.write(ipfs(),
+             content: ConcreteRuntime.Commit.info_content(content),
+             links: [],
+             read: read_entries,
+             write: write_entries,
+             parent: nil
+           ) do
       if identity_mod().configured?() do
         {:ok,
          %{
-           label: label,
            head_cid: head_cid,
-           created_by: principal_id,
-           read_list: read_list,
-           write_list: write_list,
-           links: links
+           read_entries: read_entries,
+           write_entries: write_entries,
+           entries: [],
+           links: []
          }}
       else
         did = "did:concrete:lab:#{short_id()}"
@@ -266,95 +359,94 @@ defmodule ConcreteRuntime.InfoObjects do
           {:ok,
            %{
              did: did,
-             label: label,
              did_doc_cid: did_doc_cid,
              head_cid: head_cid,
-             content_cid: content_cid,
-             created_by: principal_id,
-             updated_by: principal_id,
              created_at: now(),
              updated_at: now(),
              iota_checkpoint: checkpoint,
-             read_list: read_list,
-             write_list: write_list,
-             links: links
+             controller: principal_id,
+             read_entries: read_entries,
+             write_entries: write_entries,
+             entries: [],
+             links: []
            }}
         end
       end
     end
   end
 
-  defp build_advance(obj, principal_id, content, opts, checkpoint) do
-    message = Keyword.get(opts, :message) || "advance"
+  defp build_advance(obj, _principal_id, content, _opts, checkpoint) do
+    _ = checkpoint
 
     with {:ok, parent_cid, _} <- parent_head(obj),
-         {:ok, content_cid} <-
-           ipfs().add_json(%{
-             "type" => "ConcreteContentBlob",
-             "text" => content
-           }),
-         commit = %{
-           "type" => "ConcreteCommit",
-           "message" => message,
-           "content_cid" => content_cid,
-           "parent_cid" => parent_cid,
-           "author_principal_id" => principal_id
-         },
-         {:ok, head_cid} <- ipfs().add_json(commit),
+         {:ok, head_cid} <-
+           ConcreteRuntime.Commit.advance(ipfs(), parent_cid,
+             content: ConcreteRuntime.Commit.info_content(content)
+           ),
          {:ok, did_doc_cid} <- maybe_put_lab_did_doc(obj, head_cid) do
       {:ok,
        obj
        |> Map.put(:did_doc_cid, did_doc_cid)
        |> Map.put(:head_cid, head_cid)
-       |> Map.put(:content_cid, content_cid)
-       |> Map.put(:updated_by, principal_id)
        |> Map.put(:updated_at, now())
        |> Map.put(:iota_checkpoint, checkpoint)}
     end
   end
 
-  defp rewrite_content(obj, actor_id, fun) when is_function(fun, 1) do
+  defp advance_links(obj, entries) do
+    with {:ok, staged} <- stage_links(obj, entries),
+         {:ok, synced} <- sync_iota_head(staged) do
+      {:ok, index_record(synced)}
+    end
+  end
+
+  defp stage_links(obj, entries) do
     with {:ok, head_cid, _} <- head_for_read(obj),
-         {:ok, commit} <- ipfs().cat_json(head_cid),
-         {:ok, blob} <- ipfs().cat_json(commit["content_cid"]) do
-      next = fun.(obj)
-      read_list = Map.get(next, :read_list) || blob["read_list"] || []
-      write_list = Map.get(next, :write_list) || blob["write_list"] || []
-      links = encode_links(Map.get(next, :links) || blob["links"] || [])
+         {:ok, new_head} <- ConcreteRuntime.Commit.advance(ipfs(), head_cid, links: entries),
+         {:ok, did_doc_cid} <- maybe_put_lab_did_doc(obj, new_head) do
+      {:ok,
+       Map.merge(obj, %{
+         head_cid: new_head,
+         did_doc_cid: did_doc_cid,
+         entries: entries,
+         links: ConcreteRuntime.Commit.project_links(entries, api_did(obj)),
+         updated_at: now()
+       })}
+    end
+  end
 
-      with {:ok, content_cid} <-
-             ipfs().add_json(%{
-               "type" => "ConcreteContentBlob",
-               "text" => blob["text"],
-               "read_list" => read_list,
-               "write_list" => write_list,
-               "links" => links_json(links)
-             }),
-           {:ok, new_head} <-
-             ipfs().add_json(%{
-               "type" => "ConcreteCommit",
-               "message" => "wendy-link / acl",
-               "content_cid" => content_cid,
-               "parent_cid" => head_cid,
-               "author_principal_id" => actor_id
-             }),
-           {:ok, did_doc_cid} <- maybe_put_lab_did_doc(next, new_head) do
-        updated =
-          next
-          |> Map.put(:head_cid, new_head)
-          |> Map.put(:content_cid, content_cid)
-          |> Map.put(:did_doc_cid, did_doc_cid)
-          |> Map.put(:updated_by, actor_id)
-          |> Map.put(:updated_at, now())
-          |> Map.put(:read_list, read_list)
-          |> Map.put(:write_list, write_list)
-          |> Map.put(:links, links)
+  defp plan(obj) do
+    %{did: api_did(obj), head_cid: obj.head_cid, record: obj}
+  end
 
-        case sync_iota_head(updated) do
-          {:ok, synced} -> {:ok, index_record(synced)}
-          {:error, _} = err -> err
-        end
-      end
+  defp advance_read(obj, read_entries) do
+    with {:ok, read_entries} <- ConcreteRuntime.AccessEntries.ensure_non_empty(read_entries),
+         :ok <- ConcreteRuntime.AccessEntries.validate(read_entries),
+         {:ok, head_cid, _} <- head_for_read(obj),
+         {:ok, new_head} <- ConcreteRuntime.Commit.advance(ipfs(), head_cid, read: read_entries),
+         {:ok, did_doc_cid} <- maybe_put_lab_did_doc(obj, new_head),
+         {:ok, synced} <-
+           sync_iota_head(
+             Map.merge(obj, %{
+               head_cid: new_head,
+               did_doc_cid: did_doc_cid,
+               read_entries: read_entries,
+               updated_at: now()
+             })
+           ) do
+      {:ok, index_record(synced)}
+    end
+  end
+
+  defp put_principal(entries, public_key) do
+    ConcreteRuntime.AccessEntries.with_creator(entries, public_key)
+  end
+
+  defp put_wendy(entries, %{wendy: wendy} = entry) do
+    if Enum.any?(entries, &(&1.wendy == wendy)) do
+      Enum.map(entries, fn existing -> if existing.wendy == wendy, do: entry, else: existing end)
+    else
+      entries ++ [entry]
     end
   end
 
@@ -372,7 +464,7 @@ defmodule ConcreteRuntime.InfoObjects do
     did = obj.did
 
     if is_binary(did) and String.starts_with?(did, "did:concrete:lab:") do
-      put_lab_did_doc(did, Map.get(obj, :created_by), head_cid)
+      put_lab_did_doc(did, Map.get(obj, :controller), head_cid)
     else
       {:ok, Map.get(obj, :did_doc_cid)}
     end
@@ -395,20 +487,17 @@ defmodule ConcreteRuntime.InfoObjects do
 
   defp hydrate(obj) do
     with {:ok, head_cid, head_source} <- head_for_read(obj),
-         {:ok, commit} <- ipfs().cat_json(head_cid),
-         {:ok, blob} <- ipfs().cat_json(commit["content_cid"]) do
+         {:ok, loaded} <- ConcreteRuntime.Commit.load(ipfs(), head_cid) do
+      text = loaded.content["text"] || ""
+
       {:ok,
        %{
          did: api_did(obj),
-         label: obj.label,
          head_cid: head_cid,
-         content_cid: commit["content_cid"],
          did_doc_cid: Map.get(obj, :did_doc_cid),
-         content: blob["text"],
-         commit_message: commit["message"],
-         parent_cid: commit["parent_cid"],
-         created_by: Map.get(obj, :created_by) || commit["author_principal_id"],
-         updated_by: Map.get(obj, :updated_by) || commit["author_principal_id"],
+         content: text,
+         title: ConcreteRuntime.Commit.title_from_text(text),
+         parent_cid: loaded.parent_cid,
          created_at: Map.get(obj, :created_at),
          updated_at: Map.get(obj, :updated_at),
          iota_checkpoint: Map.get(obj, :iota_checkpoint),
@@ -416,9 +505,11 @@ defmodule ConcreteRuntime.InfoObjects do
          identity_object_id: Map.get(obj, :identity_object_id),
          controller_cap_id: Map.get(obj, :controller_cap_id),
          head_source: head_source,
-         read_list: blob["read_list"] || Map.get(obj, :read_list) || [],
-         write_list: blob["write_list"] || Map.get(obj, :write_list) || [],
-         links: encode_links(blob["links"] || Map.get(obj, :links) || [])
+         read_entries: loaded.read || [],
+         write_entries: loaded.write || [],
+         read_list: ConcreteRuntime.AccessEntries.projection(loaded.read || []),
+         write_list: ConcreteRuntime.AccessEntries.projection(loaded.write || []),
+         links: ConcreteRuntime.Commit.project_links(loaded.links, api_did(obj))
        }}
     end
   end
@@ -474,29 +565,16 @@ defmodule ConcreteRuntime.InfoObjects do
   end
 
   defp public(obj) do
-    if iota_name(obj) do
-      %{
-        did: api_did(obj),
-        label: obj.label,
-        iota_did: iota_name(obj),
-        identity_object_id: Map.get(obj, :identity_object_id),
-        controller_cap_id: Map.get(obj, :controller_cap_id)
-      }
-    else
-      obj
-      |> Map.take([
-        :label,
-        :head_cid,
-        :content_cid,
-        :did_doc_cid,
-        :created_by,
-        :updated_by,
-        :created_at,
-        :updated_at,
-        :iota_checkpoint
-      ])
-      |> Map.put(:did, api_did(obj))
-    end
+    %{
+      did: api_did(obj),
+      iota_did: iota_name(obj),
+      head_cid: Map.get(obj, :head_cid),
+      identity_object_id: Map.get(obj, :identity_object_id),
+      controller_cap_id: Map.get(obj, :controller_cap_id),
+      read_list: ConcreteRuntime.AccessEntries.projection(Map.get(obj, :read_entries) || []),
+      write_list: ConcreteRuntime.AccessEntries.projection(Map.get(obj, :write_entries) || []),
+      links: Map.get(obj, :links) || []
+    }
   end
 
   @doc false
@@ -603,10 +681,10 @@ defmodule ConcreteRuntime.InfoObjects do
           iota_did: did,
           identity_object_id: Map.get(obj, :identity_object_id),
           controller_cap_id: cap,
-          label: obj.label,
-          read_list: Map.get(obj, :read_list) || [],
-          write_list: Map.get(obj, :write_list) || [],
-          links: encode_links(Map.get(obj, :links, []))
+          read_entries: Map.get(obj, :read_entries) || [],
+          write_entries: Map.get(obj, :write_entries) || [],
+          entries: Map.get(obj, :entries) || [],
+          links: Map.get(obj, :links) || []
         }
 
       _ ->
@@ -624,27 +702,25 @@ defmodule ConcreteRuntime.InfoObjects do
           "iota_did" => did,
           "identity_object_id" => Map.get(o, :identity_object_id),
           "controller_cap_id" => Map.get(o, :controller_cap_id),
-          "label" => o.label,
-          "read_list" => Map.get(o, :read_list) || [],
-          "write_list" => Map.get(o, :write_list) || [],
-          "links" => links_json(Map.get(o, :links, []))
+          "read_entries" => ConcreteRuntime.AccessEntries.dump(Map.get(o, :read_entries) || []),
+          "write_entries" => ConcreteRuntime.AccessEntries.dump(Map.get(o, :write_entries) || []),
+          "entries" => dump_entries(Map.get(o, :entries) || []),
+          "links" => links_json(Map.get(o, :links) || [])
         }
 
       _ ->
         %{
           "did" => o.did,
-          "label" => o.label,
           "did_doc_cid" => Map.get(o, :did_doc_cid),
           "head_cid" => Map.get(o, :head_cid),
-          "content_cid" => Map.get(o, :content_cid),
-          "created_by" => Map.get(o, :created_by),
-          "updated_by" => Map.get(o, :updated_by),
+          "controller" => Map.get(o, :controller),
           "created_at" => Map.get(o, :created_at),
           "updated_at" => Map.get(o, :updated_at),
           "iota_checkpoint" => Map.get(o, :iota_checkpoint),
-          "read_list" => Map.get(o, :read_list) || [],
-          "write_list" => Map.get(o, :write_list) || [],
-          "links" => links_json(Map.get(o, :links, []))
+          "read_entries" => ConcreteRuntime.AccessEntries.dump(Map.get(o, :read_entries) || []),
+          "write_entries" => ConcreteRuntime.AccessEntries.dump(Map.get(o, :write_entries) || []),
+          "entries" => dump_entries(Map.get(o, :entries) || []),
+          "links" => links_json(Map.get(o, :links) || [])
         }
     end
   end
@@ -663,42 +739,64 @@ defmodule ConcreteRuntime.InfoObjects do
         iota_did: iota,
         identity_object_id: m["identity_object_id"],
         controller_cap_id: m["controller_cap_id"],
-        label: m["label"],
-        read_list: m["read_list"] || [],
-        write_list: m["write_list"] || [],
+        head_cid: m["head_cid"],
+        read_entries: ConcreteRuntime.AccessEntries.load(m["read_entries"] || []),
+        write_entries: ConcreteRuntime.AccessEntries.load(m["write_entries"] || []),
+        entries: load_entries(m["entries"] || []),
         links: encode_links(m["links"] || [])
       })
     else
       %{
         did: m["did"],
-        label: m["label"],
         did_doc_cid: m["did_doc_cid"],
         head_cid: m["head_cid"],
-        content_cid: m["content_cid"],
-        created_by: m["created_by"],
-        updated_by: m["updated_by"],
+        controller: m["controller"],
         created_at: m["created_at"],
         updated_at: m["updated_at"],
         iota_checkpoint: m["iota_checkpoint"],
-        read_list: m["read_list"] || [],
-        write_list: m["write_list"] || [],
+        read_entries: ConcreteRuntime.AccessEntries.load(m["read_entries"] || []),
+        write_entries: ConcreteRuntime.AccessEntries.load(m["write_entries"] || []),
+        entries: load_entries(m["entries"] || []),
         links: encode_links(m["links"] || [])
       }
     end
   end
 
   defp readable?(obj, actor_id) do
-    list = Map.get(obj, :read_list) || []
-
     match?({:ok, _, _}, ConcreteRuntime.Bootstrap.authorize(actor_id, "mutate")) or
-      (is_list(list) and actor_id in list)
+      ConcreteRuntime.AccessEntries.allows?(Map.get(obj, :read_entries) || [], actor_id)
   end
 
   defp writable?(obj, actor_id) do
-    list = Map.get(obj, :write_list) || []
-
     match?({:ok, _, _}, ConcreteRuntime.Bootstrap.authorize(actor_id, "mutate")) or
-      (is_list(list) and actor_id in list)
+      ConcreteRuntime.AccessEntries.allows?(Map.get(obj, :write_entries) || [], actor_id)
+  end
+
+  defp dump_entries(entries) do
+    Enum.map(entries, fn entry ->
+      %{
+        "wendy" => entry.wendy,
+        "ends" =>
+          Enum.map(entry.ends, fn ending -> %{"did" => ending.did, "cid" => ending.cid} end)
+      }
+    end)
+  end
+
+  defp load_entries(entries) do
+    Enum.map(entries, fn
+      %{"wendy" => wendy} = entry ->
+        %{
+          wendy: wendy,
+          ends:
+            Enum.map(entry["ends"] || [], fn ending ->
+              %{did: ending["did"], cid: ending["cid"]}
+            end)
+        }
+
+      _ ->
+        nil
+    end)
+    |> Enum.reject(&is_nil/1)
   end
 
   defp require_write(obj, actor_id) do
@@ -726,15 +824,6 @@ defmodule ConcreteRuntime.InfoObjects do
 
   defp links_json(links) do
     Enum.map(encode_links(links), fn l -> %{"did" => l.did, "cid" => l.cid} end)
-  end
-
-  defp put_link(links, %{did: did} = link) do
-    links = encode_links(links)
-
-    case Enum.find(links, &(&1.did == did)) do
-      nil -> links ++ [link]
-      _ -> Enum.map(links, fn l -> if l.did == did, do: link, else: l end)
-    end
   end
 
   defp replace_obj(objects, old, updated) do

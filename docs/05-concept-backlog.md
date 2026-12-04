@@ -92,6 +92,7 @@ Slice acceptance criteria are **frozen** ([04-vertical-slice.md](04-vertical-sli
 | Concept | Status | Intent | Touches |
 |---------|--------|--------|---------|
 | Cap = data/information boss → user | paper | Authority as transferable info/data | Info objects |
+| History cut-off capability | paper | Later, a grant may limit one principal to a named object's commit chain from the live head down to and including a given commit CID. Ancestors of that CID stay outside the grant. The CID is on that object's parent chain. This slice has no such grant: current access on the name covers every ancestor. | Caps, commits |
 | Self-imposed restrictions (attenuation) | paper | Holder narrows own authority | Caps |
 | Single 4D ontological meaning on each cap | paper | Semantic precision of “what is allowed” | HQDM |
 | Identity thresholds on caps | **stub** ([11](11-helen-alice-cot-beats.md)) | Login αβω stub this beat | αβω |
@@ -139,7 +140,7 @@ Slice acceptance criteria are **frozen** ([04-vertical-slice.md](04-vertical-sli
 
 | Concept | Status | Intent | Touches |
 |---------|--------|--------|---------|
-| Wendy-link structure: dual-ended `{name, opt CID}`; info **or** data | **stub** ([11](11-helen-alice-cot-beats.md)) | Bidirectional; same DID new CID on data | Info/data, Identity |
+| Wendy-link structure: information object, `{DID, commit CID}` ends | **stub** ([11](11-helen-alice-cot-beats.md), [ADR 0011](decisions/0011-wendy-link-objects.md)) | CID is the ContentHead commit at link time. Foreground on the Wendy-link, background on each end. | Info/data, Identity |
 | Bidirectional bookkeeping when linking A↔B | paper | Both objects’ link sets updated | Keystore / commits |
 | Links permissioned like other info facets | paper | Same cap/funding story later | Caps |
 

@@ -32,7 +32,7 @@ Lab assumption (owner, 2026-09-10): Compose IOTA and Docker `iota client ptb` ar
 ./scripts/identity-smoke.sh
 ```
 
-Creating an info object while the package is configured **requires** on-chain `Identity::new` / `propose_update` (or the HTTP call fails). OTP persists an index (iota DID, ControllerCap id, label), not an authoritative `head_cid`. Without a package, the Phase 1 lab DID path remains.
+Creating an info object while the package is configured **requires** on-chain `Identity::new` / `propose_update` (or the HTTP call fails). OTP persists an index (iota DID, ControllerCap id), not an authoritative `head_cid` and not a label ([ADR 0011](decisions/0011-wendy-link-objects.md)). Without a package, the Phase 1 lab DID path remains.
 
 ## On-chain DID document
 
@@ -47,7 +47,7 @@ See [ADR 0007](decisions/0007-iota-did-head-authority.md).
 1. **A — Fail closed.** Package configured ⇒ create/advance errors if on-chain head does not move. Orphan IPFS blobs allowed; the name does not advance.
 2. **B — Reads from chain.** Hydrate plaque from Identity ContentHead → IPFS.
 3. **C — Iota-only names.** API `did` is `did:iota:…`. Stop minting `did:concrete:lab:…` when the package is configured. Godot / beat 2 / beat 6 follow.
-4. **D — Index only.** OTP stores iota DID, ControllerCap id, label; list is a projection. GenServer remains orchestrator (cap check + IPFS + PTB), not a second ledger.
+4. **D — Index only.** OTP stores iota DID and ControllerCap id; list is a projection. The label column was dropped by [ADR 0011](decisions/0011-wendy-link-objects.md). GenServer remains orchestrator (cap check + IPFS + PTB), not a second ledger.
 
 Godot still talks only to OTP `:4000`.
 

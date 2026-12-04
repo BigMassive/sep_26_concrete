@@ -141,12 +141,8 @@ defmodule ConcreteRuntime.CotTest do
     assert obj.did in dids
     assert genesis.g_did in dids
 
-    from_d5 =
-      graph.edges
-      |> Enum.filter(&(&1.from == introduced.d5_did))
-      |> Enum.map(& &1.to)
-
-    assert obj.did in from_d5
+    assert paired_ends?(graph, introduced.d5_did, obj.did)
+    assert Enum.all?(graph.edges, &is_integer(&1.version_distance))
 
     d4_node = Enum.find(graph.nodes, &(&1.did == genesis.d4_did))
     assert d4_node
@@ -202,15 +198,10 @@ defmodule ConcreteRuntime.CotTest do
 
     {:ok, graph} = ConcreteRuntime.Discovery.walk(alice.public_key)
 
-    from_second =
-      graph.edges
-      |> Enum.filter(&(&1.from == second.did))
-      |> Enum.map(& &1.to)
-
-    assert genesis.g_did in from_second
-    assert first.did in from_second
-    assert introduced.d5_did in from_second
-    assert Enum.count(from_second, &(&1 == introduced.d5_did)) == 1
+    assert paired_ends?(graph, second.did, genesis.g_did)
+    assert paired_ends?(graph, second.did, first.did)
+    assert paired_ends?(graph, second.did, introduced.d5_did)
+    assert pair_count(graph, second.did, introduced.d5_did) == 1
   end
 
   test "unread info is omitted from Alice discovery", %{helen: helen} do
@@ -529,15 +520,7 @@ defmodule ConcreteRuntime.CotTest do
       assert node.linkable == true
       refute Map.has_key?(node, :payload)
 
-      assert Enum.any?(
-               seen.edges,
-               &(&1.from == linked.did and &1.to == did and &1.kind == "wendy-link")
-             )
-
-      assert Enum.any?(
-               seen.edges,
-               &(&1.from == did and &1.to == linked.did and &1.kind == "wendy-link")
-             )
+      assert paired_ends?(seen, linked.did, did)
     end
 
     assert {:error, :unknown_username} =
@@ -608,10 +591,12 @@ defmodule ConcreteRuntime.CotTest do
     assert ConcreteRuntime.DataObjects.record(introduced.d5_did).links == d5_before.links
     assert ConcreteRuntime.InfoObjects.index_get(secret.did).links == secret_before.links
 
-    refute Enum.any?(
-             ConcreteRuntime.InfoObjects.list(alice.public_key),
-             &(&1.label == "should not stick")
-           )
+    refute Enum.any?(ConcreteRuntime.InfoObjects.list(alice.public_key), fn row ->
+             match?(
+               {:ok, %{content: "should not stick"}},
+               ConcreteRuntime.InfoObjects.get(alice.public_key, row.did)
+             )
+           end)
 
     conn =
       Plug.Test.conn(:post, "/v1/workspaces/run", %{
@@ -632,6 +617,21 @@ defmodule ConcreteRuntime.CotTest do
   end
 
   defp live_link?(links, did) do
-    Enum.any?(links || [], fn link -> link.did == did and is_nil(link.cid) end)
+    Enum.any?(links || [], fn link ->
+      link.did == did and is_binary(link.cid) and link.cid != ""
+    end)
+  end
+
+  defp paired_ends?(graph, left, right) do
+    pair_count(graph, left, right) >= 1
+  end
+
+  defp pair_count(graph, left, right) do
+    graph.edges
+    |> Enum.group_by(& &1.from)
+    |> Enum.count(fn {_from, edges} ->
+      targets = Enum.map(edges, & &1.to)
+      left in targets and right in targets
+    end)
   end
 end

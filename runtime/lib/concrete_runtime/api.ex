@@ -548,11 +548,12 @@ defmodule ConcreteRuntime.API do
         send_json(conn, 400, %{error: "principal_id and content required"})
 
       true ->
-        opts = if is_binary(label), do: [label: label], else: []
-
-        case ConcreteRuntime.InfoObjects.create(principal_id, content, opts) do
+        case ConcreteRuntime.InfoObjects.create(principal_id, content, []) do
           {:ok, obj} ->
-            send_json(conn, 201, obj)
+            case maybe_mint_label(principal_id, label, obj.did) do
+              :ok -> send_json(conn, 201, obj)
+              {:error, reason} -> send_iota_or_generic_error(conn, reason)
+            end
 
           {:error, :capability_denied} ->
             send_json(conn, 403, %{error: "capability_denied"})
@@ -573,16 +574,14 @@ defmodule ConcreteRuntime.API do
     principal_id = conn.body_params["principal_id"]
     did = conn.body_params["did"]
     content = conn.body_params["content"]
-    message = conn.body_params["message"]
+    _message = conn.body_params["message"]
 
     cond do
       not is_binary(principal_id) or not is_binary(did) or not is_binary(content) ->
         send_json(conn, 400, %{error: "principal_id, did, and content required"})
 
       true ->
-        opts = if is_binary(message), do: [message: message], else: []
-
-        case ConcreteRuntime.InfoObjects.advance(principal_id, did, content, opts) do
+        case ConcreteRuntime.InfoObjects.advance(principal_id, did, content, []) do
           {:ok, obj} ->
             send_json(conn, 200, obj)
 
@@ -693,6 +692,27 @@ defmodule ConcreteRuntime.API do
         send_json(conn, 500, %{error: inspect(other)})
     end
   end
+
+  defp maybe_mint_label(_actor, label, _did) when label in [nil, ""], do: :ok
+
+  defp maybe_mint_label(actor, label, did) when is_binary(label) do
+    text = String.trim(label)
+
+    if text == "" do
+      :ok
+    else
+      case ConcreteRuntime.WendyLinks.leaf(actor, text, did, everyone: false) do
+        {:ok, _} ->
+          :ok
+
+        {:error, reason} ->
+          ConcreteRuntime.InfoObjects.drop(did)
+          {:error, reason}
+      end
+    end
+  end
+
+  defp maybe_mint_label(_, _, _), do: :ok
 
   defp send_json(conn, status, body) do
     conn
