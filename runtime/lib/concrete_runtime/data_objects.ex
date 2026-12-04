@@ -3,8 +3,12 @@ defmodule ConcreteRuntime.DataObjects do
   Named **data** (stable DID, updatable CID, Wendy-link set). Not plaques:
   no commit graph / content-read-write information facets.
 
-  Updating data = new IPFS bytes + same DID. D4 payload has a tight read cap
-  (Helen/bootstrap + identity process). Discovery sees markers only.
+  Updating the payload = new IPFS bytes + same DID, and that needs the
+  payload-write holders (`write_permitted?/2`). D2 and D4 stay bootstrap.
+  A Wendy-link is not that write: `add_link/4` needs `write-info`, copies the
+  payload map unchanged, and stores `{DID, CID}` with an empty CID (live head).
+  D4 payload has a tight read cap (Helen/bootstrap + identity process).
+  Discovery sees markers only.
   """
   use GenServer
 
@@ -158,18 +162,18 @@ defmodule ConcreteRuntime.DataObjects do
   end
 
   def handle_call({:add_link, actor_id, from_did, to_did, to_cid}, _from, s) do
-    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "write-info"),
+    with :ok <- require_link(actor_id),
          rec when not is_nil(rec) <- find_record(s.records, from_did),
-         :ok <- require_write(rec, actor_id),
          :ok <- require_ipfs() do
       link = %{did: to_did, cid: to_cid}
       links = put_link(rec.links, link)
 
+      # Same payload map. The new CID is the link set, not a payload write.
       case rewrite(rec, rec.payload, links) do
         {:ok, updated} ->
           records = replace(s.records, rec.did, updated)
           persist!(s.path, records)
-          {:reply, {:ok, public(updated)}, %{s | records: records}}
+          {:reply, {:ok, link_view(updated, actor_id, records)}, %{s | records: records}}
 
         {:error, _} = err ->
           {:reply, err, s}
@@ -427,6 +431,29 @@ defmodule ConcreteRuntime.DataObjects do
 
   def write_permitted?(actor_id, rec) when is_binary(actor_id) and is_map(rec) do
     require_write(rec, actor_id) == :ok
+  end
+
+  @doc """
+  Whether this principal may store a Wendy-link on the data name.
+  `write-info` covers it. Payload-write holders are not consulted.
+  """
+  def link_permitted?(actor_id, rec) when is_binary(actor_id) and is_map(rec) do
+    require_link(actor_id)
+  end
+
+  defp require_link(actor_id) do
+    case ConcreteRuntime.Bootstrap.authorize(actor_id, "write-info") do
+      {:ok, _, _} -> :ok
+      _ -> {:error, :capability_denied}
+    end
+  end
+
+  defp link_view(rec, actor_id, records) do
+    if payload_readable?(rec, actor_id, records) do
+      public(rec)
+    else
+      marker(rec)
+    end
   end
 
   defp require_write(rec, actor_id) do

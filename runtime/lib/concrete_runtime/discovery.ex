@@ -61,7 +61,7 @@ defmodule ConcreteRuntime.Discovery do
            title: rec.label,
            kind: "data",
            marker: true,
-           linkable: ConcreteRuntime.DataObjects.write_permitted?(actor_id, rec)
+           linkable: ConcreteRuntime.DataObjects.link_permitted?(actor_id, rec) == :ok
          }, rec.links || []}
 
       _ ->

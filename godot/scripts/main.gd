@@ -258,19 +258,21 @@ func _on_http_completed(_result: int, code: int, _headers: PackedStringArray, bo
 			else:
 				status_label.text = "W1 ok."
 		"run_w2":
-			if code == 403:
-				_end_busy(false)
-				var why := ""
-				if typeof(parsed) == TYPE_DICTIONARY:
-					why = str(parsed.get("error", ""))
-				if why == "vault_unusable":
-					status_label.text = "W2 denied — this vault is not in use."
-				else:
-					status_label.text = "W2 denied — no covering capability (%s)." % why
-				return
 			if code >= 400:
 				_end_busy(false)
-				status_label.text = "W2 failed (%s): %s" % [code, text]
+				var why := ""
+				var refused := ""
+				if typeof(parsed) == TYPE_DICTIONARY:
+					why = str(parsed.get("error", ""))
+					refused = str(parsed.get("did", ""))
+				if not refused.is_empty():
+					status_label.text = "Wendy-link refused for %s (%s)." % [refused, why]
+				elif code == 403 and why == "vault_unusable":
+					status_label.text = "W2 denied — this vault is not in use."
+				elif code == 403:
+					status_label.text = "W2 denied — no covering capability (%s)." % why
+				else:
+					status_label.text = "W2 failed (%s): %s" % [code, text]
 				return
 			_end_busy(true)
 			status_label.text = "Wrote information."

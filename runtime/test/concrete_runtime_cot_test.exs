@@ -427,7 +427,7 @@ defmodule ConcreteRuntime.CotTest do
              })
   end
 
-  test "Alice cannot rewrite D2; D1 payload is members-only; G head follows W1", %{
+  test "Alice Wendy-links data without a D2 payload write; D4 stays a marker", %{
     helen: helen,
     genesis: genesis
   } do
@@ -443,13 +443,8 @@ defmodule ConcreteRuntime.CotTest do
     assert alice.public_key in g.read_list
     assert Enum.any?(g.links, fn l -> l.did == introduced.d5_did end)
 
-    assert {:error, :capability_denied} =
-             ConcreteRuntime.DataObjects.add_link(
-               alice.public_key,
-               genesis.d2_did,
-               genesis.g_did,
-               nil
-             )
+    d2_before = ConcreteRuntime.DataObjects.record(genesis.d2_did)
+    refute ConcreteRuntime.DataObjects.write_permitted?(alice.public_key, d2_before)
 
     {:ok, d1_stranger} = ConcreteRuntime.DataObjects.get("mldsa87:stranger", genesis.d1_did)
     assert d1_stranger.marker == true
@@ -467,23 +462,83 @@ defmodule ConcreteRuntime.CotTest do
         private_key: alice.private_key
       })
 
+    assert :ok = ConcreteRuntime.DataObjects.link_permitted?(alice.public_key, d2_before)
+
+    assert {:ok, _} =
+             ConcreteRuntime.DataObjects.add_link(
+               alice.public_key,
+               genesis.d2_did,
+               genesis.g_did,
+               nil
+             )
+
+    d2_linked = ConcreteRuntime.DataObjects.record(genesis.d2_did)
+    assert d2_linked.payload == d2_before.payload
+    assert live_link?(d2_linked.links, genesis.g_did)
+
+    d2_payload = d2_linked.payload
+    d4_before = ConcreteRuntime.DataObjects.record(genesis.d4_did)
+    refute ConcreteRuntime.DataObjects.write_permitted?(alice.public_key, d4_before)
+    assert :ok = ConcreteRuntime.DataObjects.link_permitted?(alice.public_key, d4_before)
+
     assert {:ok, linked} =
              ConcreteRuntime.Workspaces.write_info(alice.public_key, %{
-               text: "link D2",
+               text: "link data",
                readers: ["Alice"],
                writers: ["Alice"],
-               link_did: genesis.d2_did
+               link_dids: [genesis.d1_did, genesis.d2_did, genesis.d3_did, genesis.d4_did]
              })
 
-    assert linked.rejected_links == [
-             %{"did" => genesis.d2_did, "error" => "capability_denied"}
-           ]
+    assert live_link?(linked.links, genesis.d1_did)
+    assert live_link?(linked.links, genesis.d2_did)
+    assert live_link?(linked.links, genesis.d3_did)
+    assert live_link?(linked.links, genesis.d4_did)
+    assert live_link?(linked.links, introduced.d5_did)
 
     d2 = ConcreteRuntime.DataObjects.record(genesis.d2_did)
-    refute Enum.any?(d2.links || [], &(&1.did == linked.did))
+    assert d2.payload == d2_payload
+    assert live_link?(d2.links, linked.did)
+
+    d4 = ConcreteRuntime.DataObjects.record(genesis.d4_did)
+    assert d4.payload == d4_before.payload
+    assert live_link?(d4.links, linked.did)
+
+    {:ok, d4_marker} = ConcreteRuntime.DataObjects.get(alice.public_key, genesis.d4_did)
+    assert d4_marker.marker == true
+    refute Map.has_key?(d4_marker, :payload)
+
+    {:ok, d4_link_view} =
+      ConcreteRuntime.DataObjects.add_link(
+        alice.public_key,
+        genesis.d4_did,
+        linked.did,
+        nil
+      )
+
+    assert d4_link_view.marker == true
+    refute Map.has_key?(d4_link_view, :payload)
+    assert ConcreteRuntime.DataObjects.record(genesis.d4_did).payload == d4_before.payload
 
     {:ok, seen} = ConcreteRuntime.Discovery.walk(alice.public_key)
-    assert Enum.any?(seen.nodes, &(&1.did == linked.did and &1.title == "link D2"))
+    assert Enum.any?(seen.nodes, &(&1.did == linked.did and &1.title == "link data"))
+
+    for did <- [genesis.d1_did, genesis.d2_did, genesis.d3_did, genesis.d4_did] do
+      node = Enum.find(seen.nodes, &(&1.did == did))
+      assert node.kind == "data"
+      assert node.marker == true
+      assert node.linkable == true
+      refute Map.has_key?(node, :payload)
+
+      assert Enum.any?(
+               seen.edges,
+               &(&1.from == linked.did and &1.to == did and &1.kind == "wendy-link")
+             )
+
+      assert Enum.any?(
+               seen.edges,
+               &(&1.from == did and &1.to == linked.did and &1.kind == "wendy-link")
+             )
+    end
 
     assert {:error, :unknown_username} =
              ConcreteRuntime.Workspaces.write_info(alice.public_key, %{
@@ -491,5 +546,92 @@ defmodule ConcreteRuntime.CotTest do
                readers: ["mldsa87:not-in-d3"],
                writers: ["Alice"]
              })
+  end
+
+  test "a refused Wendy-link names the DID and leaves no half-link", %{
+    helen: helen,
+    genesis: genesis
+  } do
+    alice = TestKit.alice_attrs()
+
+    {:ok, secret} =
+      ConcreteRuntime.InfoObjects.create(helen, "not for Alice",
+        label: "secret",
+        read_list: [helen],
+        write_list: [helen]
+      )
+
+    {:ok, introduced} =
+      ConcreteRuntime.Workspaces.introduce_user(helen, %{
+        username: alice.username,
+        public_key: alice.public_key
+      })
+
+    :ok = ConcreteRuntime.Workspaces.logout(helen)
+
+    {:ok, _} =
+      ConcreteRuntime.Workspaces.login(%{
+        username: "Alice",
+        pin: introduced.pin,
+        private_key: alice.private_key
+      })
+
+    missing = "did:concrete:lab:missing"
+    d2_before = ConcreteRuntime.DataObjects.record(genesis.d2_did)
+    d5_before = ConcreteRuntime.DataObjects.record(introduced.d5_did)
+    secret_before = ConcreteRuntime.InfoObjects.index_get(secret.did)
+    before_ids = Enum.map(ConcreteRuntime.InfoObjects.list(alice.public_key), & &1.did)
+
+    assert {:error, {:link_refused, ^missing, :not_found}} =
+             ConcreteRuntime.Workspaces.write_info(alice.public_key, %{
+               text: "should not stick",
+               readers: ["Alice"],
+               writers: ["Alice"],
+               link_dids: [genesis.d2_did, missing]
+             })
+
+    assert ConcreteRuntime.DataObjects.record(genesis.d2_did) == d2_before
+    assert ConcreteRuntime.DataObjects.record(introduced.d5_did).links == d5_before.links
+    assert ConcreteRuntime.InfoObjects.index_get(secret.did).links == secret_before.links
+    assert Enum.map(ConcreteRuntime.InfoObjects.list(alice.public_key), & &1.did) == before_ids
+
+    secret_did = secret.did
+
+    assert {:error, {:link_refused, ^secret_did, :capability_denied}} =
+             ConcreteRuntime.Workspaces.write_info(alice.public_key, %{
+               text: "should not stick",
+               readers: ["Alice"],
+               writers: ["Alice"],
+               link_did: secret_did
+             })
+
+    assert ConcreteRuntime.DataObjects.record(introduced.d5_did).links == d5_before.links
+    assert ConcreteRuntime.InfoObjects.index_get(secret.did).links == secret_before.links
+
+    refute Enum.any?(
+             ConcreteRuntime.InfoObjects.list(alice.public_key),
+             &(&1.label == "should not stick")
+           )
+
+    conn =
+      Plug.Test.conn(:post, "/v1/workspaces/run", %{
+        "principal_id" => alice.public_key,
+        "id" => "w2",
+        "text" => "http refusal",
+        "readers" => ["Alice"],
+        "writers" => ["Alice"],
+        "link_did" => secret.did
+      })
+      |> ConcreteRuntime.API.call([])
+
+    assert conn.status == 403
+    body = Jason.decode!(conn.resp_body)
+    assert body["error"] == "capability_denied"
+    assert body["did"] == secret.did
+    assert ConcreteRuntime.DataObjects.record(introduced.d5_did).links == d5_before.links
+  end
+
+  defp live_link?(links, did) do
+    Enum.any?(links || [], fn link -> link.did == did and is_nil(link.cid) end)
   end
 end

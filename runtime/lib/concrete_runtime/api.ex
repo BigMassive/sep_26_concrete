@@ -269,11 +269,23 @@ defmodule ConcreteRuntime.API do
 
       id == "w2" ->
         case ConcreteRuntime.Workspaces.write_info(actor_id, inputs) do
-          {:ok, result} -> send_json(conn, 201, result)
-          {:error, :capability_denied} -> send_json(conn, 403, %{error: "capability_denied"})
-          {:error, :vault_unusable} -> send_json(conn, 403, %{error: "vault_unusable"})
-          {:error, :graph_locked} -> send_json(conn, 403, %{error: "graph_locked"})
-          {:error, reason} -> send_iota_or_generic_error(conn, reason)
+          {:ok, result} ->
+            send_json(conn, 201, result)
+
+          {:error, :capability_denied} ->
+            send_json(conn, 403, %{error: "capability_denied"})
+
+          {:error, :vault_unusable} ->
+            send_json(conn, 403, %{error: "vault_unusable"})
+
+          {:error, :graph_locked} ->
+            send_json(conn, 403, %{error: "graph_locked"})
+
+          {:error, {:link_refused, did, reason}} when is_binary(did) ->
+            send_link_refused(conn, did, reason)
+
+          {:error, reason} ->
+            send_iota_or_generic_error(conn, reason)
         end
 
       true ->
@@ -607,6 +619,37 @@ defmodule ConcreteRuntime.API do
       |> send_resp(503, Jason.encode!(%{error: "node_powered_off"}))
       |> halt()
     end
+  end
+
+  defp send_link_refused(conn, did, reason) do
+    {status, body} =
+      case reason do
+        :capability_denied ->
+          {403, %{error: "capability_denied"}}
+
+        :not_found ->
+          {404, %{error: "not_found"}}
+
+        :vault_unusable ->
+          {403, %{error: "vault_unusable"}}
+
+        {:ipfs_unavailable, detail} ->
+          {503, %{error: "ipfs_unavailable", detail: inspect(detail)}}
+
+        {:iota_unavailable, detail} ->
+          {503, %{error: "iota_unavailable", detail: inspect(detail)}}
+
+        {:iota_identity_update_failed, detail} ->
+          {502, %{error: "iota_identity_update_failed", detail: inspect(detail)}}
+
+        other when is_atom(other) ->
+          {400, %{error: Atom.to_string(other)}}
+
+        other ->
+          {400, %{error: "link_refused", detail: inspect(other)}}
+      end
+
+    send_json(conn, status, Map.put(body, :did, did))
   end
 
   defp send_iota_or_generic_error(conn, reason) do

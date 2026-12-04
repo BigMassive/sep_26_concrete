@@ -755,7 +755,7 @@ defmodule ConcreteRuntime.Workspaces do
          cot <- ConcreteRuntime.Bootstrap.cot_index(),
          d5_did when is_binary(d5_did) <- d5_for(cot, actor_id),
          link_dids = extra_link_dids(attrs, d5_did),
-         {:ok, link_dids, rejected} <- split_links(actor_id, link_dids) do
+         {:ok, link_dids} <- accept_links(actor_id, link_dids) do
       readers = Enum.uniq(readers ++ [actor_id])
       writers = Enum.uniq(writers ++ [actor_id])
       d5_snap = ConcreteRuntime.DataObjects.snapshot(d5_did)
@@ -763,7 +763,7 @@ defmodule ConcreteRuntime.Workspaces do
 
       case w2_commit(actor_id, text, readers, writers, link_dids, d5_did) do
         {:ok, obj} ->
-          {:ok, Map.put(obj, :rejected_links, rejected)}
+          {:ok, obj}
 
         {:error, created_did, reason} ->
           rollback_w2(created_did, d5_snap, target_snaps)
@@ -791,7 +791,7 @@ defmodule ConcreteRuntime.Workspaces do
 
       {:ok, obj} ->
         with :ok <- link_others(actor_id, obj.did, link_dids),
-             {:ok, _} <- ConcreteRuntime.DataObjects.add_link(actor_id, d5_did, obj.did, nil) do
+             :ok <- link_back(actor_id, d5_did, obj.did) do
           {:ok, obj}
         else
           {:error, reason} -> {:error, obj.did, reason}
@@ -836,20 +836,16 @@ defmodule ConcreteRuntime.Workspaces do
   defp did_string(did) when is_binary(did), do: String.trim(did)
   defp did_string(_), do: ""
 
-  # A Wendy-link the principal cannot update is not access control for the new
-  # object. Skip that link (neither end is written) and still author the
-  # object onto D5, so discovery can show it. A missing name still fails closed.
-  defp split_links(actor_id, dids) do
-    Enum.reduce_while(dids, {:ok, [], []}, fn did, {:ok, ok, rejected} ->
+  # A name that cannot take the Wendy-link fails the whole write. Neither end
+  # is stored, and the error names that DID. Payload-write is not this check.
+  defp accept_links(actor_id, dids) do
+    Enum.reduce_while(dids, {:ok, []}, fn did, {:ok, ok} ->
       case prevalidate_link(actor_id, did) do
         :ok ->
-          {:cont, {:ok, ok ++ [did], rejected}}
-
-        {:error, :capability_denied} ->
-          {:cont, {:ok, ok, rejected ++ [%{"did" => did, "error" => "capability_denied"}]}}
+          {:cont, {:ok, ok ++ [did]}}
 
         {:error, reason} ->
-          {:halt, {:error, reason}}
+          {:halt, {:error, {:link_refused, did, reason}}}
       end
     end)
   end
@@ -871,11 +867,7 @@ defmodule ConcreteRuntime.Workspaces do
   defp prevalidate_link(actor_id, link_did) do
     cond do
       rec = ConcreteRuntime.DataObjects.record(link_did) ->
-        if ConcreteRuntime.DataObjects.write_permitted?(actor_id, rec) do
-          :ok
-        else
-          {:error, :capability_denied}
-        end
+        ConcreteRuntime.DataObjects.link_permitted?(actor_id, rec)
 
       obj = ConcreteRuntime.InfoObjects.index_get(link_did) ->
         ConcreteRuntime.InfoObjects.link_permitted?(obj, actor_id)
@@ -1058,15 +1050,26 @@ defmodule ConcreteRuntime.Workspaces do
   defp maybe_link_other(_actor, _new_did, link) when link in [nil, ""], do: :ok
 
   defp maybe_link_other(actor_id, new_did, link_did) do
-    case ConcreteRuntime.DataObjects.record(link_did) do
-      rec when is_map(rec) ->
-        case ConcreteRuntime.DataObjects.add_link(actor_id, link_did, new_did, nil) do
-          {:ok, _} -> :ok
-          {:error, _} = err -> err
-        end
+    result =
+      case ConcreteRuntime.DataObjects.record(link_did) do
+        rec when is_map(rec) ->
+          ConcreteRuntime.DataObjects.add_link(actor_id, link_did, new_did, nil)
 
-      _ ->
-        ConcreteRuntime.InfoObjects.add_link(actor_id, link_did, new_did, nil)
+        _ ->
+          ConcreteRuntime.InfoObjects.add_link(actor_id, link_did, new_did, nil)
+      end
+
+    case result do
+      :ok -> :ok
+      {:ok, _} -> :ok
+      {:error, reason} -> {:error, {:link_refused, link_did, reason}}
+    end
+  end
+
+  defp link_back(actor_id, from_did, to_did) do
+    case ConcreteRuntime.DataObjects.add_link(actor_id, from_did, to_did, nil) do
+      {:ok, _} -> :ok
+      {:error, reason} -> {:error, {:link_refused, from_did, reason}}
     end
   end
 

@@ -29,7 +29,7 @@ Godot remains veneer; durable mutates are OTP HTTP → IPFS + IOTA Identity ([AD
 | **Lab supervisor** | Harness god-view: `powered`, `boot_stage`, `zeroised`. Never holds bootstrap cap. |
 | **Node supervisor** | BEAM dynamic supervisor of **tasks** on the working node (vaults, identity process, storage children). |
 | **Use-vault** | Capability: only **that** principal may use **that** vault on this node. |
-| **Wendy-link** | Bidirectional `{DID, optional CID}` between **any** information **or** data names (Mar_26 IINL pair). Empty CID = live head. Fail closed if either name cannot update. |
+| **Wendy-link** | Bidirectional `{DID, optional CID}` between **any** information **or** data names (Mar_26 IINL pair). Empty CID = live head. Fail closed if either name cannot take the link; the refused DID is named. A data link does not require that name's payload-write right. |
 
 **Data vs information:** Data objects **do** have a stable DID and an updatable **CID** (and a **link set** for Wendy-links). They do **not** grow plaque commit-graph / content-read-write *information* facets. Updating data = new IPFS bytes + **same DID**, CID/head moved (ContentHead / IINL style).
 
@@ -151,7 +151,7 @@ Force-directed graph. Edges = Wendy-links. Info vs data **icons**. Titles only. 
 
 **Z:** W2: text; generic name list (D3 wired this beat) for read/write; Wendy-link picker; auto-link to her root.  
 **Z′:** Discovery shows the new info node.  
-**Fail:** no covering cap; GraphEdit cannot widen authority; picker cannot edit D3; either-end update fails ⇒ no half-link.
+**Fail:** no covering cap; GraphEdit cannot widen authority; picker cannot edit D3; either end cannot take the link ⇒ no half-link, and the refused DID is named.
 
 ## Named gaps (do not solve here)
 
