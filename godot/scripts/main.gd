@@ -27,6 +27,7 @@ const KIND_COLORS := {
 	"populate": Color(0.2, 0.42, 0.48),
 	"data": Color(0.62, 0.46, 0.18),
 	"info": Color(0.18, 0.5, 0.4),
+	"wendy-link": Color(0.33, 0.45, 0.82),
 	"process": Color(0.36, 0.3, 0.56),
 	"note": Color(0.3, 0.32, 0.36),
 }
@@ -610,7 +611,7 @@ void fragment() {
 func _discovery_key() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
-	for pair_any in [["Data", KIND_COLORS["data"]], ["Information", KIND_COLORS["info"]], ["Current link", LINK_CURRENT], ["Older version", LINK_OLDER]]:
+	for pair_any in [["Data", KIND_COLORS["data"]], ["Information", KIND_COLORS["info"]], ["Wendy-link", KIND_COLORS["wendy-link"]], ["Current link", LINK_CURRENT], ["Older version", LINK_OLDER]]:
 		var pair: Array = pair_any
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 8)
@@ -1648,7 +1649,8 @@ class DiscoveryView extends Control:
 			if typeof(n_any) != TYPE_DICTIONARY:
 				continue
 			var n: Dictionary = n_any
-			if str(n.get("kind", "")) != "info":
+			var node_kind := str(n.get("kind", ""))
+			if node_kind != "info" and node_kind != "wendy-link":
 				continue
 			var did := str(n.get("did", ""))
 			var p: Vector2 = _pos.get(did, Vector2.ZERO)
@@ -1787,8 +1789,11 @@ class DiscoveryView extends Control:
 			var did := str(n.get("did", ""))
 			var p: Vector2 = _pos.get(did, Vector2.ZERO)
 			var kind := str(n.get("kind", "info"))
-			# Data and information stay distinct. A Wendy-link object is information.
-			var col := KIND_COLORS["data"] if kind == "data" else KIND_COLORS["info"]
+			var col := KIND_COLORS["info"]
+			if kind == "data":
+				col = KIND_COLORS["data"]
+			elif kind == "wendy-link":
+				col = KIND_COLORS["wendy-link"]
 			if _pick and not bool(n.get("linkable", true)):
 				col = col.darkened(0.55)
 			if bool(n.get("pending", false)):

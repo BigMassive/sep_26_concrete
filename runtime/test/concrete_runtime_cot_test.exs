@@ -512,6 +512,7 @@ defmodule ConcreteRuntime.CotTest do
 
     {:ok, seen} = ConcreteRuntime.Discovery.walk(alice.public_key)
     assert Enum.any?(seen.nodes, &(&1.did == linked.did and &1.title == "link data"))
+    assert Enum.any?(seen.nodes, &(&1.kind == "wendy-link"))
 
     for did <- [genesis.d1_did, genesis.d2_did, genesis.d3_did, genesis.d4_did] do
       node = Enum.find(seen.nodes, &(&1.did == did))

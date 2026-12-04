@@ -39,6 +39,9 @@ func _run() -> void:
 	if spec_pin.length() == 5:
 		_pin = spec_pin
 	_result["helen_pin"] = _pin
+	var known_alice := str(spec.get("alice_pin", "")).strip_edges()
+	if known_alice.length() == 5:
+		_alice_pin = known_alice
 	if bool(spec.get("stay", false)):
 		stay = true
 	var steps: Array = spec.get("steps", [])
@@ -76,6 +79,8 @@ func _do_step(step: String) -> String:
 			return await _pickup_named("Alice", "paper-alice")
 		"alice_login":
 			return await _alice_login()
+		"open_discovery":
+			return await _open_discovery()
 		_:
 			return "unknown_step:%s" % step
 
@@ -248,6 +253,15 @@ func _alice_login() -> String:
 			return status
 		await get_tree().create_timer(0.2).timeout
 	return "login_timeout"
+
+
+func _open_discovery() -> String:
+	var console: NodeConsole = world.console
+	if console.session_username != "Alice":
+		return "discovery_not_alice"
+	if not _press("Discovery"):
+		return "discovery_button_missing"
+	return await _wait_screen("discovery", 20000)
 
 
 func _pickup_named(persona: String, doc_id: String) -> String:

@@ -1,0 +1,11 @@
+{
+  "name": "alice-seat",
+  "pin": "13579",
+  "alice_pin": "20010",
+  "stay": true,
+  "steps": [
+    "alice_pickup_keys",
+    "alice_login",
+    "open_discovery"
+  ]
+}

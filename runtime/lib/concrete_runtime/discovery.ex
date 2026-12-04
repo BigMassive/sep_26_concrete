@@ -116,15 +116,16 @@ defmodule ConcreteRuntime.Discovery do
           obj ->
             if info_readable?(obj, actor_id) do
               text = info_text(obj)
+              entries = Map.get(obj, :entries) || []
 
               {:ok,
                %{
                  did: info_did(obj),
                  title: ConcreteRuntime.Commit.title_from_text(text),
-                 kind: "info",
+                 kind: if(wendy_object?(obj, entries), do: "wendy-link", else: "info"),
                  marker: false,
                  linkable: ConcreteRuntime.InfoObjects.link_permitted?(obj, actor_id) == :ok
-               }, Map.get(obj, :entries) || []}
+               }, entries}
             else
               :missing
             end
@@ -143,6 +144,11 @@ defmodule ConcreteRuntime.Discovery do
       _ ->
         ""
     end
+  end
+
+  defp wendy_object?(obj, entries) do
+    self = info_did(obj)
+    Enum.any?(entries, &(is_map(&1) and &1.wendy == self))
   end
 
   defp info_readable?(obj, actor_id) do
