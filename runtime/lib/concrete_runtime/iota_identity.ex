@@ -282,78 +282,98 @@ defmodule ConcreteRuntime.IotaIdentity do
   end
 
   def update_head(did, head_cid) when is_binary(did) and is_binary(head_cid) do
+    update_head(did, head_cid, meta_for(did) || %{})
+  end
+
+  def update_head(did, head_cid, meta)
+      when is_binary(did) and is_binary(head_cid) and is_map(meta) do
     script = Path.join(repo_root(), "scripts/identity-update.sh")
+    cap = meta["controller_cap_id"]
+    obj = meta["identity_object_id"]
 
-    case Map.get(load_heads(), did) do
-      nil ->
-        {:error, :unknown_identity}
+    cond do
+      not File.exists?(script) ->
+        {:error, :missing_identity_update_script}
 
-      meta ->
-        cap = meta["controller_cap_id"]
-        obj = meta["identity_object_id"]
+      not is_binary(cap) or cap == "" ->
+        {:error, :missing_controller_cap}
 
-        cond do
-          not File.exists?(script) ->
-            {:error, :missing_identity_update_script}
+      not is_binary(obj) or obj == "" ->
+        {:error, :missing_identity_object}
 
-          not is_binary(cap) or cap == "" ->
-            {:error, :missing_controller_cap}
-
-          not is_binary(obj) or obj == "" ->
-            {:error, :missing_identity_object}
-
-          true ->
-            with {:ok, hex} <- pack_hex(head_cid: head_cid),
-                 {:ok, map} <-
-                   run_script(script, %{
-                     "IDENTITY_DOC_HEX" => hex,
-                     "IDENTITY_OBJECT_ID" => obj,
-                     "CONTROLLER_CAP_ID" => cap
-                   }) do
-              put_head(
-                did,
-                meta
-                |> Map.delete("head_cid")
-                |> Map.put("digest", map["digest"])
-              )
-
-              resolve(did)
-            end
+      true ->
+        with {:ok, hex} <- pack_hex(head_cid: head_cid),
+             {:ok, map} <-
+               run_script(script, %{
+                 "IDENTITY_DOC_HEX" => hex,
+                 "IDENTITY_OBJECT_ID" => obj,
+                 "CONTROLLER_CAP_ID" => cap
+               }) do
+          _ = map
+          resolve(did)
         end
     end
   end
 
+  def lookup_controller_cap(object_id) when is_binary(object_id) do
+    script = Path.join(repo_root(), "scripts/identity-cap.sh")
+
+    case run_script(script, %{"IDENTITY_OBJECT_ID" => object_id}) do
+      {:ok, %{"controller_cap_id" => cap}} when is_binary(cap) and cap != "" -> {:ok, cap}
+      {:ok, _} -> {:error, :missing_controller_cap}
+      {:error, _} = err -> err
+    end
+  end
+
+  defp meta_for(did) do
+    with {:ok, obj} <- object_id_from_did(did),
+         {:ok, cap} <- lookup_controller_cap(obj) do
+      %{"controller_cap_id" => cap, "identity_object_id" => obj}
+    else
+      _ ->
+        Map.get(load_heads(), did)
+    end
+  end
+
   defp pack_head_updates(pairs) do
-    heads = load_heads()
+    Enum.reduce_while(pairs, {:ok, []}, fn pair, {:ok, acc} ->
+      {did, cid, meta} = normalize_pair(pair)
 
-    Enum.reduce_while(pairs, {:ok, []}, fn {did, cid}, {:ok, acc} ->
-      case Map.get(heads, did) do
-        nil ->
-          {:halt, {:error, {:unknown_identity, did}}}
+      meta = meta || meta_for(did) || %{}
 
-        meta ->
-          case pack_hex(head_cid: cid) do
-            {:ok, hex} ->
-              {:cont,
-               {:ok,
-                acc ++
-                  [
-                    %{
-                      "object_id" => meta["identity_object_id"],
-                      "controller_cap_id" => meta["controller_cap_id"],
-                      "doc_hex" => hex
-                    }
-                  ]}}
+      case pack_hex(head_cid: cid) do
+        {:ok, hex} ->
+          cap = meta["controller_cap_id"]
+          obj = meta["identity_object_id"]
 
-            {:error, _} = err ->
-              {:halt, err}
+          if is_binary(cap) and cap != "" and is_binary(obj) and obj != "" do
+            {:cont,
+             {:ok,
+              acc ++
+                [
+                  %{
+                    "object_id" => obj,
+                    "controller_cap_id" => cap,
+                    "doc_hex" => hex
+                  }
+                ]}}
+          else
+            {:halt, {:error, {:unknown_identity, did}}}
           end
+
+        {:error, _} = err ->
+          {:halt, err}
       end
     end)
   end
 
+  defp normalize_pair({did, cid}), do: {did, cid, nil}
+  defp normalize_pair({did, cid, meta}), do: {did, cid, meta}
+
   defp confirm_heads(pairs) do
-    Enum.reduce_while(pairs, :ok, fn {did, cid}, :ok ->
+    Enum.reduce_while(pairs, :ok, fn pair, :ok ->
+      {did, cid, _meta} = normalize_pair(pair)
+
       case resolve(did) do
         {:ok, resolved} ->
           case match_on_chain_head(resolved, cid) do
@@ -512,13 +532,7 @@ defmodule ConcreteRuntime.IotaIdentity do
     end
   end
 
-  defp put_head(did, meta) do
-    path = heads_path()
-    File.mkdir_p!(Path.dirname(path))
-    next = Map.put(load_heads(), did, meta)
-    File.write!(path, Jason.encode!(next, pretty: true))
-    :ok
-  end
+  defp put_head(_did, _meta), do: :ok
 
   defp heads_path do
     data = System.get_env("CONCRETE_DATA_DIR") || Path.join(repo_root(), "lab/data/node")

@@ -28,6 +28,7 @@ done
 echo "Starting a clean lab session…"
 "${ROOT}/scripts/lab-up.sh"
 "${ROOT}/scripts/identity-publish.sh"
+"${ROOT}/scripts/cot-root-publish.sh"
 
 # setsid may fork, so the shell's $! is not the server. The child records its own pid, then execs.
 launch() {

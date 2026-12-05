@@ -1,6 +1,6 @@
 # ADR 0009: Godot scenario worlds — first-person veneer, node console, playbook bots
 
-- Status: **accepted**
+- Status: **accepted**, superseded in part by [ADR 0012](0012-issuance-is-inventory.md) (decision points 10 and 11: the paper is inventory; W0 and login bind a principal)
 - Date: 2026-09-10
 - Relates: [ADR 0004](0004-world-state-supervisor.md) (veneer vs ground truth; session vs durable; lab supervisor; god-view vs belief), [ADR 0001](0001-lab-toolchain.md) (Godot on host; headless allowed for CI), [ADR 0005](0005-bootstrap-capability.md) (bootstrap cap on first user), [ADR 0007](0007-iota-did-head-authority.md) (information heads), [ADR 0008](0008-user-crypto-identity.md) (person = index-0 ML-DSA-87 public key; sidecar custody)
 - Working plan and staged build: [09-godot-scenario-worlds.md](../09-godot-scenario-worlds.md), [10-godot-stage1-build.md](../10-godot-stage1-build.md)

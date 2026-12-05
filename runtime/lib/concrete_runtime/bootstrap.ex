@@ -28,6 +28,10 @@ defmodule ConcreteRuntime.Bootstrap do
     GenServer.call(__MODULE__, :cot_index)
   end
 
+  def replace_cot(cot) when is_map(cot) do
+    GenServer.call(__MODULE__, {:replace_cot, cot})
+  end
+
   def ensure_can_genesis do
     GenServer.call(__MODULE__, :ensure_can_genesis)
   end
@@ -115,28 +119,20 @@ defmodule ConcreteRuntime.Bootstrap do
     {:reply, state.cot, s}
   end
 
+  def handle_call({:replace_cot, cot}, _from, %{state: state, path: path} = s) do
+    state = %{state | cot: stringify_cot(cot), genesis_complete: true}
+    persist!(path, state)
+    ConcreteRuntime.Lab.note_genesis(true)
+    {:reply, :ok, %{s | state: state}}
+  end
+
   def handle_call(:ensure_can_genesis, _from, %{state: state} = s) do
-    cond do
-      not ConcreteRuntime.Lab.powered?() ->
-        {:reply, {:error, :node_powered_off}, s}
-
-      state.genesis_complete and not ConcreteRuntime.Lab.zeroised?() ->
-        {:reply, {:error, :genesis_replay}, s}
-
-      true ->
-        {:reply, :ok, s}
-    end
+    {:reply, genesis_gate(state), s}
   end
 
   def handle_call({:begin_genesis, attrs}, _from, %{state: state, path: path} = s) do
-    cond do
-      not ConcreteRuntime.Lab.powered?() ->
-        {:reply, {:error, :node_powered_off}, s}
-
-      state.genesis_complete and not ConcreteRuntime.Lab.zeroised?() ->
-        {:reply, {:error, :genesis_replay}, s}
-
-      true ->
+    case genesis_gate(state) do
+      :ok ->
         case mint_helen(attrs) do
           {:ok, helen, cap, caps} ->
             pending = %{
@@ -155,6 +151,9 @@ defmodule ConcreteRuntime.Bootstrap do
           {:error, _} = err ->
             {:reply, err, s}
         end
+
+      {:error, _} = err ->
+        {:reply, err, s}
     end
   end
 
@@ -497,8 +496,39 @@ defmodule ConcreteRuntime.Bootstrap do
         end,
       "bootstrap_holders" => state.bootstrap_holders,
       "capabilities" => Enum.map(state.capabilities, &cap_to_json/1),
-      "cot" => state.cot
+      "cot" => persisted_cot(state.cot)
     }
+  end
+
+  defp persisted_cot(cot) do
+    mod = Application.get_env(:concrete_runtime, :iota_identity, ConcreteRuntime.IotaIdentity)
+
+    if function_exported?(mod, :configured?, 0) and mod.configured?() do
+      %{}
+    else
+      cot
+    end
+  end
+
+  defp genesis_gate(state) do
+    chain = ConcreteRuntime.CotRoot.allow_genesis?()
+
+    cond do
+      not ConcreteRuntime.Lab.powered?() ->
+        {:error, :node_powered_off}
+
+      chain == {:error, :genesis_replay} ->
+        {:error, :genesis_replay}
+
+      match?({:error, _}, chain) ->
+        chain
+
+      state.genesis_complete and not ConcreteRuntime.Lab.zeroised?() ->
+        {:error, :genesis_replay}
+
+      true ->
+        :ok
+    end
   end
 
   defp cap_to_json(c) do

@@ -61,6 +61,7 @@ defmodule ConcreteRuntime.TestKit do
     Application.delete_env(:concrete_runtime, :ipfs)
     Application.delete_env(:concrete_runtime, :iota_identity)
     Application.delete_env(:concrete_runtime, :user_identity)
+    Application.delete_env(:concrete_runtime, :cot_root)
   end
 
   def helen_attrs do

@@ -148,6 +148,17 @@ defmodule ConcreteRuntime.DataObjects do
     end
   end
 
+  def holders_for(did) when is_binary(did) do
+    case Process.whereis(__MODULE__) do
+      nil -> %{read: :members, write: :bootstrap}
+      _ -> GenServer.call(__MODULE__, {:holders_for, did})
+    end
+  end
+
+  def install(records) when is_list(records) do
+    GenServer.call(__MODULE__, {:install, records})
+  end
+
   def lookup_username(username) when is_binary(username) do
     GenServer.call(__MODULE__, {:lookup_username, username})
   end
@@ -178,7 +189,22 @@ defmodule ConcreteRuntime.DataObjects do
   def init(opts) do
     data_dir = Keyword.fetch!(opts, :data_dir)
     path = Path.join(data_dir, "data_objects.json")
-    {:ok, %{path: path, records: load(path)}}
+    holders = load_holders(Path.join(data_dir, "data_holders.json"))
+
+    records =
+      if chain_configured?() do
+        []
+      else
+        load(path)
+      end
+
+    {:ok,
+     %{
+       path: path,
+       holders_path: Path.join(data_dir, "data_holders.json"),
+       holders: holders,
+       records: records
+     }}
   end
 
   @impl true
@@ -347,7 +373,33 @@ defmodule ConcreteRuntime.DataObjects do
 
   def handle_call(:reset, _from, s) do
     persist!(s.path, [])
-    {:reply, :ok, %{s | records: []}}
+    {:reply, :ok, %{s | records: [], holders: %{}}}
+  end
+
+  def handle_call({:holders_for, did}, _from, s) do
+    reply =
+      case find_record(s.records, did) do
+        nil ->
+          Map.get(s.holders, did, %{read: :members, write: :bootstrap})
+
+        rec ->
+          %{read: rec.read_holders, write: Map.get(rec, :write_holders, :bootstrap)}
+      end
+
+    {:reply, reply, s}
+  end
+
+  def handle_call({:install, records}, _from, s) do
+    records =
+      Enum.map(records, fn rec ->
+        case Map.get(s.holders, rec.did) do
+          nil -> rec
+          h -> %{rec | read_holders: h.read, write_holders: h.write}
+        end
+      end)
+
+    persist!(s.path, records)
+    {:reply, :ok, %{s | records: records}}
   end
 
   def handle_call({:lookup_username, username}, _from, s) do
@@ -547,7 +599,7 @@ defmodule ConcreteRuntime.DataObjects do
     case iota_name(rec) do
       did when is_binary(did) and did != "" ->
         if mod.configured?() do
-          case mod.update_head(did, rec.cid) do
+          case move_head(mod, did, rec.cid, rec) do
             {:ok, resolved} ->
               with :ok <- ConcreteRuntime.IotaIdentity.match_on_chain_head(resolved, rec.cid) do
                 {:ok, rec}
@@ -771,6 +823,19 @@ defmodule ConcreteRuntime.DataObjects do
     end
   end
 
+  defp move_head(mod, did, cid, rec) do
+    meta = %{
+      "controller_cap_id" => Map.get(rec, :controller_cap_id),
+      "identity_object_id" => Map.get(rec, :identity_object_id)
+    }
+
+    if function_exported?(mod, :update_head, 3) do
+      mod.update_head(did, cid, meta)
+    else
+      mod.update_head(did, cid)
+    end
+  end
+
   defp identity_mod do
     Application.get_env(:concrete_runtime, :iota_identity, ConcreteRuntime.IotaIdentity)
   end
@@ -791,8 +856,51 @@ defmodule ConcreteRuntime.DataObjects do
   end
 
   defp persist!(path, records) do
+    if chain_configured?() do
+      File.rm(path)
+      write_holders(Path.join(Path.dirname(path), "data_holders.json"), records)
+    else
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, Jason.encode!(Enum.map(records, &to_json/1), pretty: true))
+    end
+  end
+
+  defp chain_configured? do
+    mod = Application.get_env(:concrete_runtime, :iota_identity, ConcreteRuntime.IotaIdentity)
+    function_exported?(mod, :configured?, 0) and mod.configured?()
+  end
+
+  defp load_holders(path) do
+    case File.read(path) do
+      {:ok, body} ->
+        case Jason.decode(body) do
+          {:ok, map} when is_map(map) ->
+            Map.new(map, fn {did, h} ->
+              {did, %{read: decode_holders(h["read"]), write: decode_holders(h["write"])}}
+            end)
+
+          _ ->
+            %{}
+        end
+
+      _ ->
+        %{}
+    end
+  end
+
+  defp write_holders(path, records) do
     File.mkdir_p!(Path.dirname(path))
-    File.write!(path, Jason.encode!(Enum.map(records, &to_json/1), pretty: true))
+
+    map =
+      Map.new(records, fn r ->
+        {r.did,
+         %{
+           "read" => encode_holders(r.read_holders),
+           "write" => encode_holders(Map.get(r, :write_holders, :bootstrap))
+         }}
+      end)
+
+    File.write!(path, Jason.encode!(map, pretty: true))
   end
 
   defp to_json(r) do

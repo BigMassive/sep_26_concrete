@@ -8,7 +8,7 @@
 
 [ADR 0002](0002-ipfs-iota-did.md) makes a Circle of Trust’s IOTA instance that CoT’s ledger. Names this lab publishes are `did:iota:<chain id>:<identity object id>`. The chain id is `iota_getChainIdentifier` for that genesis, so two instances do not share names. ADR 0002 also says that when the instance itself needs a name, that name is a DID, not only the chain id.
 
-**G** is the CoT’s first-among-equals information DID and the start of the walk to D1–D5. The lab remembers G’s DID in the OTP CoT index. The chain does not yet refuse a second root on the same localnet.
+**G** is the CoT’s first-among-equals information DID and the start of the walk to D1–D5. The lab used to remember G’s DID only in the OTP CoT index. [ADR 0013](0013-chain-is-the-copy.md) puts that id in one shared chain object so a second fill fails.
 
 The programme has many CoTs, and some may sit inside others. That plurality is many instances. It is not several CoTs on one genesis.
 
@@ -23,7 +23,7 @@ The programme has many CoTs, and some may sit inside others. That plurality is m
 
 ## Consequences
 
-- OTP’s `g_did` index stays a cache until genesis enforces a single on-chain root. This ADR does not delete that cache and does not add the refusal.
+- Decision 4 is implemented by [ADR 0013](0013-chain-is-the-copy.md): one shared `cot_root` object holds G's Identity id, a second fill fails, and OTP does not keep a competing `g_did`. The sentence that left the refusal unbuilt is withdrawn.
 - Helen → Alice stays one node on one instance. A later box of this CoT uses this same instance and does not write the remote D2 itself ([11](../11-helen-alice-cot-beats.md)).
 - “Many CoTs” in the programme map means many instances.
 - [ADR 0007](0007-iota-did-head-authority.md) is unchanged: heads on this instance remain Identity `ContentHead` values. The frozen Phase 1 acceptance list is unchanged.

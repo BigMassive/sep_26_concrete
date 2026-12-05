@@ -35,7 +35,8 @@ defmodule ConcreteRuntime.UserDirectory do
   def init(opts) do
     data_dir = Keyword.fetch!(opts, :data_dir)
     path = Path.join(data_dir, "user_directory.json")
-    {:ok, %{path: path, records: load(path)}}
+    records = if chain_configured?(), do: [], else: load(path)
+    {:ok, %{path: path, records: records}}
   end
 
   @impl true
@@ -244,8 +245,18 @@ defmodule ConcreteRuntime.UserDirectory do
   end
 
   defp persist!(path, records) do
-    File.mkdir_p!(Path.dirname(path))
-    File.write!(path, Jason.encode!(Enum.map(records, &to_json/1), pretty: true))
+    if chain_configured?() do
+      File.rm(path)
+      :ok
+    else
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, Jason.encode!(Enum.map(records, &to_json/1), pretty: true))
+    end
+  end
+
+  defp chain_configured? do
+    mod = Application.get_env(:concrete_runtime, :iota_identity, ConcreteRuntime.IotaIdentity)
+    function_exported?(mod, :configured?, 0) and mod.configured?()
   end
 
   defp to_json(r) do

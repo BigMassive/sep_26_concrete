@@ -1,6 +1,6 @@
 # Node runtime (Elixir / OTP)
 
-Lab **node runtime** for `sep_26_concrete` — not Phoenix, not Godot. See [ADR 0003](../docs/decisions/0003-runtime-beam.md), [ADR 0005](../docs/decisions/0005-bootstrap-capability.md). Name → head authority is **IOTA Identity** ([ADR 0007](../docs/decisions/0007-iota-did-head-authority.md)); this process executes and caches.
+Lab **node runtime** for `sep_26_concrete` — not Phoenix, not Godot. See [ADR 0003](../docs/decisions/0003-runtime-beam.md). When the Identity package is configured, name → head and the single root G live on IOTA and IPFS ([ADR 0013](../docs/decisions/0013-chain-is-the-copy.md)). This process checks capabilities, writes the bytes, and submits the transaction. It keeps the vault, power, the session, the capability list, and data holder lists. It does not keep a second copy of heads, payloads, or G.
 
 ## Start
 

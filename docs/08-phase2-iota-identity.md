@@ -26,8 +26,9 @@ Lab assumption (owner, 2026-09-10): Compose IOTA and Docker `iota client ptb` ar
 ## Lab commands
 
 ```bash
-./scripts/session-up.sh         # wipe, lab-up, identity-publish, detached node-up
+./scripts/session-up.sh         # wipe, lab-up, identity-publish, cot-root-publish, detached node-up
 ./scripts/identity-publish.sh   # once per genesis (writes identity_pkg_id.txt)
+./scripts/cot-root-publish.sh   # shared Root object; writes cot_root_object_id.txt
 ./scripts/node-up.sh            # loads IOTA_IDENTITY_PKG_ID automatically
 ./scripts/identity-smoke.sh
 ```
@@ -59,9 +60,13 @@ curl -s http://127.0.0.1:4000/v1/identity/status | python3 -m json.tool
 
 `package_configured` / `publish_ready` should be true after publish + node restart.
 
-## One instance, one CoT
+## One instance, one root
 
-[ADR 0010](decisions/0010-one-iota-instance-one-cot.md): this localnet is one Circle of Trust. **G** is its single root. Other information and data names on the same chain belong to that CoT. Another CoT is another IOTA instance. Genesis does not yet fail when a second root is created.
+[ADR 0010](decisions/0010-one-iota-instance-one-cot.md) and [ADR 0013](decisions/0013-chain-is-the-copy.md): this localnet is one Circle of Trust. A shared `cot_root` object holds a single G identity id. The first successful genesis fills it. A second fill fails. Other information and data names on the same chain belong to that CoT. Another CoT is another IOTA instance.
+
+OTP does not keep a second `g_did`. When the package is configured it also does not keep a second copy of heads, payloads, or link trees. The vault, power, the session, the capability list, and data holder lists stay on the node. ControllerCap ids are read from the lab wallet's objects. The wallet still owns them.
+
+Zeroise wipes the box. Genesis on that same chain then fails until `session-up` has published a new instance. A genesis that dies mid-way may leave orphan Identity objects. The root object moves only at the successful end.
 
 ## Still open (not this promotion)
 

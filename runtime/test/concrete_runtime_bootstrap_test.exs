@@ -3,6 +3,11 @@ defmodule ConcreteRuntime.BootstrapTest do
 
   alias ConcreteRuntime.TestKit
 
+  defmodule ChainRefuses do
+    def allow_genesis?, do: {:error, :genesis_replay}
+    def commit(_), do: {:error, :genesis_replay}
+  end
+
   setup do
     TestKit.put_fakes()
     {:ok, _} = start_supervised(TestKit.Store)
@@ -196,6 +201,14 @@ defmodule ConcreteRuntime.BootstrapTest do
     d2 = ConcreteRuntime.DataObjects.record(result.d2_did)
     assert result.ek_public_key in d2.payload["eks"]
     assert ConcreteRuntime.Vault.usable?(status.king.id)
+  end
+
+  test "a filled chain root refuses genesis even after zeroise" do
+    Application.put_env(:concrete_runtime, :cot_root, ChainRefuses)
+
+    assert {:error, :genesis_replay} = ConcreteRuntime.Workspaces.genesis(TestKit.helen_attrs())
+    assert :ok = ConcreteRuntime.Workspaces.zeroise()
+    assert {:error, :genesis_replay} = ConcreteRuntime.Workspaces.genesis(TestKit.helen_attrs())
   end
 
   test "replay genesis fails unless zeroise" do

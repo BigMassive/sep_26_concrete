@@ -15,7 +15,7 @@ Godot remains veneer; durable mutates are OTP HTTP → IPFS + IOTA Identity ([AD
 | Term | Meaning here |
 |------|----------------|
 | **King** | Bootstrap **role**, not a username. First holder is Helen. She holds the **any** capability ([ADR 0005](decisions/0005-bootstrap-capability.md)). |
-| **G** | CoT **first-among-equals** **information** DID — the single root on **this** IOTA instance, and the global starting point. Another CoT is another instance ([ADR 0010](decisions/0010-one-iota-instance-one-cot.md)). A later **node** of this CoT stays on this instance. |
+| **G** | CoT **first-among-equals** **information** DID — the single root on **this** IOTA instance. Its object id is stored once in a shared `cot_root` object ([ADR 0013](decisions/0013-chain-is-the-copy.md)). Another CoT is another instance ([ADR 0010](decisions/0010-one-iota-instance-one-cot.md)). A later **node** of this CoT stays on this instance. |
 | **D1** | Data: whitelist of **user** pubkeys (CoT membership of people). |
 | **D2** | Data: whitelist of **node EK** pubkeys (boxes). |
 | **D3** | Data: pubkey ↔ **username** (existing directory job, [ADR 0008](decisions/0008-user-crypto-identity.md)). |
@@ -41,7 +41,7 @@ Labels are not fields on the object. Each former label is a leaf Wendy-link whos
 
 ## Physical node (mock)
 
-Laptop: **on/off**, **zeroise** (wired enough that only zeroise returns this box to genesis chooser; full CoT/D2 cleanup is **named**, not fully specified). Boot stages are lab-supervisor god-view.
+Laptop: **on/off**, **zeroise**. Boot stages are lab-supervisor god-view. Zeroise clears this box. It does not delete the Circle of Trust on the chain. [ADR 0013](decisions/0013-chain-is-the-copy.md) says what happens next: on a configured instance the root object still holds G, so a new W0 on that chain fails. A blank circle is a new instance.
 
 **Power off:** console dark **and** OTP refuses (or the node supervision subtree stops) so curl is not a live node.
 
@@ -52,7 +52,7 @@ Laptop: **on/off**, **zeroise** (wired enough that only zeroise returns this box
 | **Esc** | Stand up. **Session still that user** if they had logged in. |
 | **Exit session** | Logout: drop **that user’s** vault **use** / αβω. Other users’ vaults untouched. Processes may remain but cannot **use Helen’s key** while Alice sits. |
 | **Power off** | Volatile vaults die. Paper to re-import. |
-| **Zeroise** | Local wipe; **only** path that may re-open King-making. |
+| **Zeroise** | Local death of this box: vaults, session, capability list, and holder lists go, and a new endorsement key is minted. The console may offer King-making again. When Identity is configured, King-making still fails while the chain root holds a G. A blank Circle of Trust is a new instance (`session-up`). When Identity is not configured, the local flag is enough to reopen W0 ([ADR 0013](decisions/0013-chain-is-the-copy.md)). |
 
 **CIK** at boot: not required this beat. **SRK-wrapped activity list** on disk: mention only, **do not build**.
 
@@ -161,13 +161,13 @@ Temporary, for debugging: a Wendy-link that ends on early data (D1–D5, includi
 
 ## Named gaps (do not solve here)
 
-- IOTA **ControllerCap** is still the **lab wallet**, not Helen ([ADR 0007](decisions/0007-iota-did-head-authority.md)).
+- IOTA **ControllerCap** is still the **lab wallet**, not Helen ([ADR 0007](decisions/0007-iota-did-head-authority.md), [ADR 0013](decisions/0013-chain-is-the-copy.md)). Reading the cap id from the wallet does not move ownership.
 - Signed HTTP / challenge (0008-5).
 - Real seL4; NIF costume **rejected** — Elixir + comments only.
 - Many vaults on many nodes.
 - D4 PIN-on-IPFS residual (offline CID, 5 digits) — owner accepted with tight ACL.
 - Honest D2 **reject** (second EK).
-- Zeroise vs stale D2/G on chain (specify when coding zeroise for real).
+- Grants as CONCRETE objects, and folding data holder lists into them. The OTP capability list remains until that ADR.
 - Payments, efficient search, second laptop.
 
 ## Implementation order (same story, several slices)

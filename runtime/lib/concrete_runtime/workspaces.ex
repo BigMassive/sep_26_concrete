@@ -55,6 +55,10 @@ defmodule ConcreteRuntime.Workspaces do
     GenServer.call(__MODULE__, :reset)
   end
 
+  def install(workspaces) when is_list(workspaces) do
+    GenServer.call(__MODULE__, {:install, workspaces})
+  end
+
   def w0_layout do
     %{
       "workspace_id" => "w0",
@@ -467,7 +471,7 @@ defmodule ConcreteRuntime.Workspaces do
   def init(opts) do
     data_dir = Keyword.fetch!(opts, :data_dir)
     path = Path.join(data_dir, "workspaces.json")
-    state = load(path)
+    state = if chain_configured?(), do: [], else: load(path)
     {:ok, %{path: path, workspaces: state}}
   end
 
@@ -601,6 +605,11 @@ defmodule ConcreteRuntime.Workspaces do
     {:reply, :ok, %{s | workspaces: []}}
   end
 
+  def handle_call({:install, workspaces}, _from, s) do
+    persist!(s.path, workspaces)
+    {:reply, :ok, %{s | workspaces: workspaces}}
+  end
+
   defp run_genesis(attrs) do
     with :ok <- require_naming_backend(),
          :ok <- ConcreteRuntime.Bootstrap.ensure_can_genesis(),
@@ -660,6 +669,8 @@ defmodule ConcreteRuntime.Workspaces do
          :ok <- link_each(helen.id, ds, g.did),
          {:ok, w1} <- seed_workspace(helen, "w1", "Introduce user", w1_layout()),
          {:ok, w2} <- seed_workspace(helen, "w2", "Write information", w2_layout()),
+         :ok <- relate_ok(helen.id, g.did, w1.title_did, false),
+         :ok <- relate_ok(helen.id, g.did, w2.title_did, false),
          :ok <- grant_helen_caps(helen.id, w1, w2),
          {:ok, _} <- ConcreteRuntime.IdentityProcess.ensure_started(),
          {:ok, _} <-
@@ -672,6 +683,7 @@ defmodule ConcreteRuntime.Workspaces do
            "d4_did" => d4.did,
            "d5" => %{helen.id => d5.did}
          },
+         :ok <- ConcreteRuntime.CotRoot.commit(g.identity_object_id || g.did),
          :ok <- ConcreteRuntime.Bootstrap.finish_genesis(cot) do
       workspaces = [w1, w2]
 
@@ -1310,8 +1322,18 @@ defmodule ConcreteRuntime.Workspaces do
   end
 
   defp persist!(path, workspaces) do
-    File.mkdir_p!(Path.dirname(path))
-    File.write!(path, Jason.encode!(Enum.map(workspaces, &ws_to_json/1), pretty: true))
+    if chain_configured?() do
+      File.rm(path)
+      :ok
+    else
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, Jason.encode!(Enum.map(workspaces, &ws_to_json/1), pretty: true))
+    end
+  end
+
+  defp chain_configured? do
+    mod = Application.get_env(:concrete_runtime, :iota_identity, ConcreteRuntime.IotaIdentity)
+    function_exported?(mod, :configured?, 0) and mod.configured?()
   end
 
   defp ws_to_json(w) do

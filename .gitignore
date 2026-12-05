@@ -17,6 +17,9 @@ node_modules/
 lab/data/
 # Identity Move sources, kept across wipes. Publish output still lives in lab/data.
 lab/cache/
+# iota client publish writes these into the mounted package directory.
+lab/move/**/build/
+lab/move/**/Move.lock
 # Detached session pid files and logs (node-up, godot-up).
 lab/run/
 lab/.venv/

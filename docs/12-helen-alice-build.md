@@ -2,7 +2,7 @@
 
 Storyboard is accepted: [11-helen-alice-cot-beats.md](11-helen-alice-cot-beats.md). Architecture already accepted: [ADR 0004](decisions/0004-world-state-supervisor.md)–[0009](decisions/0009-godot-scenario-worlds.md). **Do not reopen** payments, real RINA, real seL4, 0008-5 signed HTTP, belief overlay, second OTP node, Phoenix, curl-as-user, lobbies-as-CoT.
 
-**Status.** The play is in OTP and the veneer. `./scripts/godot-scenario.sh helen-alice` runs genesis through Alice login. Discovery and W2 are on the console; `./scripts/beat-smoke.sh` covers scenes 1–7 over HTTP. `./scripts/godot-playbook.sh` is still a known red path. The bullets below are the contract that code is held to.
+**Status.** The play is in OTP and the veneer. `./scripts/godot-scenario.sh helen-alice` runs genesis through Alice login. Discovery and W2 are on the console; `./scripts/beat-smoke.sh` covers scenes 1–7 over HTTP. `./scripts/godot-playbook.sh` is still a known red path. When Identity is configured, chain facts are read from IOTA and IPFS ([ADR 0013](decisions/0013-chain-is-the-copy.md)). The paper on the desk is inventory ([ADR 0012](decisions/0012-issuance-is-inventory.md)). Extending the host scenario through discovery and W2 waits until grants are CONCRETE objects. The bullets below are the contract that code is held to.
 
 Phase 1 vertical slice stays **frozen**. Follow **11** if 0008/0009 text conflicts (paper tray keying, King-at-node-up, Wendy-links info-only).
 

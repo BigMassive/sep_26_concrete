@@ -51,9 +51,9 @@ Who may save: treat as a **harness/pause menu** action from the outer lobby (and
 
 ### First login (chronology)
 
-**This beat ([11](11-helen-alice-cot-beats.md)):** the 3D tray is **set dressing**. Pickup does **not** onboard King. Keying is **W0 genesis** / **login import** on the node console. `p.keyed` means a real session principal, not paper-in-inventory.
+**This beat ([11](11-helen-alice-cot-beats.md)):** the 3D tray is **set dressing**. Pickup does **not** onboard King. Keying is **W0 genesis** / **login import** on the node console. `p.keyed` means a real session principal, not paper-in-inventory. [ADR 0012](decisions/0012-issuance-is-inventory.md) is the decision. The paragraphs below are the chronology it withdrew. Do not build them.
 
-Historical v0 (0009 stages 3–4, superseded for keying):
+Historical v0 (ADR 0009 decision points 10 and 11, superseded by ADR 0012):
 
 The **issuer** is a physical presence in the room (table, tray, NPC later — a static tray is enough for v0). It **gives** a **document** the body can pick up. The document goes into **inventory**. That act is the story of “I was issued keys outside the node.”
 

@@ -1,0 +1,8 @@
+[package]
+name = "cot_root"
+edition = "2024"
+
+[dependencies]
+
+[addresses]
+cot_root = "0x0"

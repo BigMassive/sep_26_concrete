@@ -25,6 +25,7 @@ defmodule ConcreteRuntime.Application do
           {ConcreteRuntime.Session, []},
           {ConcreteRuntime.Progress, []},
           {ConcreteRuntime.Workspaces, data_dir: data_dir},
+          {ConcreteRuntime.ChainIndex, []},
           {Bandit, plug: ConcreteRuntime.API, scheme: :http, port: port}
         ]
       else

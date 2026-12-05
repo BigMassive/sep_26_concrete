@@ -228,7 +228,11 @@ defmodule ConcreteRuntime.InfoObjectsIotaTest do
     end
 
     def update_heads(pairs) when is_list(pairs) do
-      Enum.each(pairs, fn {did, cid} -> remember(did, cid) end)
+      Enum.each(pairs, fn
+        {did, cid} -> remember(did, cid)
+        {did, cid, _meta} -> remember(did, cid)
+      end)
+
       :ok
     end
 
@@ -248,11 +252,17 @@ defmodule ConcreteRuntime.InfoObjectsIotaTest do
     end
   end
 
+  defmodule PermissiveRoot do
+    def allow_genesis?, do: :ok
+    def commit(_), do: :ok
+  end
+
   test "configured Identity leaf updates a record that has no head_cid" do
     alias ConcreteRuntime.TestKit
 
     Application.put_env(:concrete_runtime, :ipfs, TestKit.FakeIPFS)
     Application.put_env(:concrete_runtime, :iota_identity, ChainIdentity)
+    Application.put_env(:concrete_runtime, :cot_root, PermissiveRoot)
     ChainIdentity.reset()
     {:ok, _} = start_supervised(TestKit.Store)
     TestKit.Store.reset()
@@ -261,6 +271,8 @@ defmodule ConcreteRuntime.InfoObjectsIotaTest do
 
     on_exit(fn ->
       Application.delete_env(:concrete_runtime, :ipfs)
+      Application.delete_env(:concrete_runtime, :iota_identity)
+      Application.delete_env(:concrete_runtime, :cot_root)
       File.rm_rf(dir)
     end)
 

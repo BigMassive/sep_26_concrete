@@ -190,11 +190,15 @@ defmodule ConcreteRuntime.InfoObjects do
     end
   end
 
+  def install(objects) when is_list(objects) do
+    GenServer.call(__MODULE__, {:install, objects})
+  end
+
   @impl true
   def init(opts) do
     data_dir = Keyword.fetch!(opts, :data_dir)
     path = Path.join(data_dir, "info_objects.json")
-    state = load(path)
+    state = if chain_configured?(), do: [], else: load(path)
     {:ok, %{path: path, objects: state}}
   end
 
@@ -257,6 +261,11 @@ defmodule ConcreteRuntime.InfoObjects do
   def handle_call(:reset, _from, s) do
     persist!(s.path, [])
     {:reply, :ok, %{s | objects: []}}
+  end
+
+  def handle_call({:install, objects}, _from, s) do
+    persist!(s.path, objects)
+    {:reply, :ok, %{s | objects: objects}}
   end
 
   def handle_call({:append_wendy, principal_id, did, entry}, _from, s) do
@@ -710,7 +719,7 @@ defmodule ConcreteRuntime.InfoObjects do
     if mod.configured?() do
       case iota_name(obj) do
         did when is_binary(did) and did != "" ->
-          case mod.update_head(did, obj.head_cid) do
+          case move_head(mod, did, obj.head_cid, obj) do
             {:ok, resolved} ->
               with :ok <- ConcreteRuntime.IotaIdentity.match_on_chain_head(resolved, obj.head_cid) do
                 {:ok, obj}
@@ -725,6 +734,19 @@ defmodule ConcreteRuntime.InfoObjects do
       end
     else
       {:ok, obj}
+    end
+  end
+
+  defp move_head(mod, did, cid, obj) do
+    meta = %{
+      "controller_cap_id" => Map.get(obj, :controller_cap_id),
+      "identity_object_id" => Map.get(obj, :identity_object_id)
+    }
+
+    if function_exported?(mod, :update_head, 3) do
+      mod.update_head(did, cid, meta)
+    else
+      mod.update_head(did, cid)
     end
   end
 
@@ -762,8 +784,18 @@ defmodule ConcreteRuntime.InfoObjects do
   end
 
   defp persist!(path, objects) do
-    File.mkdir_p!(Path.dirname(path))
-    File.write!(path, Jason.encode!(Enum.map(objects, &to_json/1), pretty: true))
+    if chain_configured?() do
+      File.rm(path)
+      :ok
+    else
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, Jason.encode!(Enum.map(objects, &to_json/1), pretty: true))
+    end
+  end
+
+  defp chain_configured? do
+    mod = identity_mod()
+    function_exported?(mod, :configured?, 0) and mod.configured?()
   end
 
   @doc false

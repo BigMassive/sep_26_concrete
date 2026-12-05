@@ -130,7 +130,15 @@ defmodule ConcreteRuntime.WendyLinks do
 
   defp push_chain(plans) do
     mod = Application.get_env(:concrete_runtime, :iota_identity, ConcreteRuntime.IotaIdentity)
-    pairs = Enum.map(plans, fn %{did: did, head_cid: cid} -> {did, cid} end)
+
+    pairs =
+      Enum.map(plans, fn %{did: did, head_cid: cid, record: rec} ->
+        {did, cid,
+         %{
+           "controller_cap_id" => Map.get(rec, :controller_cap_id),
+           "identity_object_id" => Map.get(rec, :identity_object_id)
+         }}
+      end)
 
     cond do
       function_exported?(mod, :update_heads, 1) and mod.configured?() ->
