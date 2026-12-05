@@ -33,7 +33,7 @@ Slice acceptance criteria are **frozen** ([04-vertical-slice.md](04-vertical-sli
 | Resource markets / token economics | paper | Superseded in detail by vouchers + task trio |
 | Matrix / messaging | paper | |
 | Spacetime / clock sync | paper | Elevated: first-class sync + DWDM co-carriage |
-| Full HQDM ontological precision | paper | Caps carry a single 4D meaning reference |
+| Full HQDM ontological precision | paper | The node starts from HQDM, held as information and data objects. The RDFS triples are the form to mint. A later reference may name a newer HQDM or the published IES top and core. ISO 15926-2 is the ancestor, not a third body to ship |
 | IotaRI-style uncopyable names | paper | Unwired in Mar_26 |
 
 ## Hardware and underlay
@@ -91,10 +91,11 @@ Slice acceptance criteria are **frozen** ([04-vertical-slice.md](04-vertical-sli
 
 | Concept | Status | Intent | Touches |
 |---------|--------|--------|---------|
-| Cap = data/information boss → user | paper | Authority as transferable info/data | Info objects |
+| Cap = data/information boss → user | paper | Authority as transferable info/data. The next grant object on the chain carries an ontological reference into the starting HQDM set | Info objects |
+| User-made ontologies | paper | Resource names are DIDs on a CoT, minted independently so circles do not clash. Statements sit in information or data blocks. Users join an open top-level ontology to closed sub-components by shared DIDs. An uninitialized node ships HQDM as the starting content; genesis mints its DIDs. A link names the set of blocks, each at the commit current when the link was written. A later link may name a newer HQDM or the published IES top and core. An existing link keeps its set | Ontologies, caps |
 | History cut-off capability | paper | Later, a grant may limit one principal to a named object's commit chain from the live head down to and including a given commit CID. Ancestors of that CID stay outside the grant. The CID is on that object's parent chain. This slice has no such grant: current access on the name covers every ancestor. | Caps, commits |
 | Self-imposed restrictions (attenuation) | paper | Holder narrows own authority | Caps |
-| Single 4D ontological meaning on each cap | paper | Semantic precision of “what is allowed” | HQDM |
+| Single ontological meaning on each cap | paper | The meaning is a set of information and data objects, pinned at the commits current when the reference was written. The node starts from HQDM. `ies:Capability` is a disposition, not this authority | HQDM |
 | Identity thresholds on caps | **stub** ([11](11-helen-alice-cot-beats.md)) | Login αβω stub this beat | αβω |
 | Mutate/maintain requires capability ∧ funding | paper | Dual gate; do not collapse into one object | Settler |
 | King issues time-limited vouchers (org/CoT flow) | paper | Funding control plane | King, CoT |

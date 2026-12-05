@@ -36,5 +36,5 @@ The lab wallet is a harness key. It owns the ControllerCaps that sign `propose_u
 - D3 is the user directory. The older `ConcreteUserDirectory` blob is withdrawn where Identity is configured.
 - The host scenario through Alice login remains the veneer check for this slice. Discovery and W2 in that scenario arrive with the grant objects, because that is when the assertion stops depending on the OTP capability list.
 - `./scripts/godot-playbook.sh` remains the known red peer.
-- History cut-off capabilities, a second OTP node, RINA, funding, and the belief overlay stay paper. The grant activity is what would let a second node see authority. It does not add the second node.
+- History cut-off capabilities, a second OTP node, RINA, funding, and the belief overlay stay paper. The grant activity is what would let a second node see authority. It does not add the second node. The meaning of that grant, when the activity is done, is the ontology set in [07](../07-programme-map.md): the node starts from HQDM, a reference names the information and data objects at the commits current when it was written, and a later reference may name a newer set. This ADR does not mint that ontology.
 - Plaintext D4, and the temporary `everyone` read marker on Wendy-links that touch early data, are unchanged lab exceptions. The grant activity is what revisits `everyone`.
