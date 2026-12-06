@@ -14,8 +14,9 @@ defmodule ConcreteRuntime.Workspaces do
 
   def genesis(attrs) when is_map(attrs) do
     # Genesis publishes one Identity per data object, leaf, and relationship.
-    # Local IOTA does those one at a time, so the call outlives a two-minute wait.
-    GenServer.call(__MODULE__, {:genesis, attrs}, 900_000)
+    # A full HQDM mint adds one Identity per name. Local IOTA does those one
+    # at a time, so the call is allowed four hours.
+    GenServer.call(__MODULE__, {:genesis, attrs}, 4 * 60 * 60 * 1000)
   end
 
   def introduce_user(actor_id, attrs) when is_binary(actor_id) and is_map(attrs) do

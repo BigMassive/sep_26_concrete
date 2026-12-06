@@ -127,7 +127,7 @@ defmodule ConcreteRuntime.ChainIndex do
     else
       case load_node(did, ipfs) do
         {:ok, node} ->
-          next = rest ++ neighbour_dids(node.loaded.links)
+          next = rest ++ neighbour_dids(node.loaded.links) ++ hqdm_name_dids(node)
           do_walk(next, MapSet.put(seen, did), [node | nodes], ipfs)
 
         {:error, reason} ->
@@ -153,6 +153,16 @@ defmodule ConcreteRuntime.ChainIndex do
        }}
     end
   end
+
+  defp hqdm_name_dids(%{loaded: %{content: %{"payload" => %{"kind" => "hqdm", "names" => names}}}})
+       when is_list(names) do
+    Enum.flat_map(names, fn
+      %{"did" => did} when is_binary(did) and did != "" -> [did]
+      _ -> []
+    end)
+  end
+
+  defp hqdm_name_dids(_), do: []
 
   defp neighbour_dids(entries) do
     entries

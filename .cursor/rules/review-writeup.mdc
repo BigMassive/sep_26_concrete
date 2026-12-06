@@ -1,0 +1,28 @@
+---
+description: Architecture and ensemble reviews are written long-form, one claim at a time
+alwaysApply: true
+---
+
+# Review writeups
+
+A review the user will read is a long-form narrative. A short synthesis is a private note, not the delivery.
+
+Write one argument in order. Define a project word the first time it carries weight. One claim per paragraph, then the evidence, then what it changes. Name who agreed and who did not inside that paragraph.
+
+Use this shape:
+
+1. What the system is, in ordinary sentences.
+2. What is true after the operation under review.
+3. Each serious problem on its own, with the mechanism and the consequence.
+4. What to do next, as steps in order.
+5. Each disagreement as its own short section, stating that view in full before the recommendation.
+
+```markdown
+## The restart drops Alice
+
+Genesis stores Alice's public key on a data object and writes her person DID into the membership payload. The restart walks Wendy-links from G. Those two objects are not linked from G, so the walk never loads them. Login looks up the key in the loaded set and does not find Alice.
+
+GPT, Grok, and Gemini treat this as the next defect to fix. Claude agrees and would also stop the restart from trusting leaf text.
+```
+
+Do not open with a scoreboard. Do not pack several mechanisms into one sentence. Do not leave a disagreement as a label. If several reviews were commissioned, the user-facing text is this narrative, not a list of who has checked in.

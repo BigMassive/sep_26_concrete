@@ -59,8 +59,36 @@ echo "Restoring checkpoint ${NAME}…"
 source "${ROOT}/scripts/session-common.sh"
 mkdir -p "${RUN}"
 export HQDM_MINT="${MINT}"
+
+wait_for_circle() {
+  local lab complete g
+  lab="$(curl -sf "http://127.0.0.1:4000/v1/lab" || echo '{}')"
+  complete="$(python3 -c 'import json,sys; print("yes" if json.loads(sys.argv[1]).get("genesis_complete") else "no")' "${lab}")"
+  if [[ "${complete}" != "yes" ]]; then
+    echo "This checkpoint has no finished genesis."
+    return 0
+  fi
+  echo "Waiting for the chain walk to install G…"
+  local i
+  for i in $(seq 1 360); do
+    g="$(curl -sf "http://127.0.0.1:4000/v1/bootstrap" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("cot") or {}).get("g_did") or "")')"
+    if [[ -n "${g}" ]]; then
+      echo "Circle index has G."
+      return 0
+    fi
+    if grep -q "chain rebuild failed" "${RUN}/node.log"; then
+      echo "Chain rebuild failed. See lab/run/node.log" >&2
+      return 1
+    fi
+    sleep 5
+  done
+  echo "Chain walk did not install G within 30 minutes." >&2
+  return 1
+}
+
 launch_detached node "${ROOT}/scripts/node-up.sh"
 wait_for_otp
+wait_for_circle
 
 if [[ "${WITH_GODOT}" -eq 1 ]]; then
   launch_detached godot "${ROOT}/scripts/godot-up.sh"
