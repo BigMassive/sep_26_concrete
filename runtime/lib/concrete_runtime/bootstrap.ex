@@ -57,11 +57,22 @@ defmodule ConcreteRuntime.Bootstrap do
   end
 
   def grant(actor_id, cap) when is_binary(actor_id) and is_map(cap) do
-    GenServer.call(__MODULE__, {:grant, actor_id, cap})
+    with {:ok, _, _} <- authorize(actor_id, "grant", "*"),
+         {:ok, published} <- ConcreteRuntime.Capabilities.publish(actor_id, cap) do
+      GenServer.call(__MODULE__, {:grant, actor_id, Map.put(cap, :id, published.did)})
+    end
   end
 
   def capabilities(principal_id) when is_binary(principal_id) do
     GenServer.call(__MODULE__, {:capabilities, principal_id})
+  end
+
+  @doc """
+  Replace the projection of capability objects after a chain walk.
+  The objects are the copy. This list is what the check reads in process.
+  """
+  def adopt_capabilities(caps) when is_list(caps) and caps != [] do
+    GenServer.call(__MODULE__, {:adopt_capabilities, caps})
   end
 
   def lookup_principal(id_or_name) when is_binary(id_or_name) do
@@ -85,8 +96,10 @@ defmodule ConcreteRuntime.Bootstrap do
   end
 
   @doc """
-  Fail-closed capability check. Bootstrap covers anything. Other verbs match
-  OTP records — not GraphEdit layout. Locked-graph edits are a separate deny.
+  Fail-closed capability check. Once capability objects exist, the check
+  reads the projection of those objects. Until the first one is minted,
+  the bootstrap holder still covers genesis. Locked-graph edits are a
+  separate deny.
   """
   def authorize(principal_id, action) when is_binary(principal_id) and is_binary(action) do
     authorize(principal_id, action, "*")
@@ -142,6 +155,7 @@ defmodule ConcreteRuntime.Bootstrap do
               bootstrap_capability: cap,
               bootstrap_holders: [helen.id],
               capabilities: caps,
+              capability_objects: false,
               genesis_complete: false,
               cot: %{}
             }
@@ -208,7 +222,7 @@ defmodule ConcreteRuntime.Bootstrap do
   def handle_call({:grant, actor_id, cap}, _from, %{state: state, path: path} = s) do
     with {:ok, _, _} <- do_authorize(state, actor_id, "grant", "*") do
       rec = normalize_cap(cap)
-      state = %{state | capabilities: state.capabilities ++ [rec]}
+      state = %{state | capabilities: state.capabilities ++ [rec], capability_objects: true}
       persist!(path, state)
       {:reply, {:ok, rec}, %{s | state: state}}
     else
@@ -236,8 +250,12 @@ defmodule ConcreteRuntime.Bootstrap do
 
   def handle_call({:has_cap, principal_id, verb, resource}, _from, %{state: state} = s) do
     reply =
-      principal_id in state.bootstrap_holders or
-        has_matching_cap?(state, principal_id, verb, resource)
+      if state[:capability_objects] do
+        ConcreteRuntime.Capabilities.covers?(state.capabilities, principal_id, verb, resource)
+      else
+        principal_id in state.bootstrap_holders or
+          has_matching_cap?(state, principal_id, verb, resource)
+      end
 
     {:reply, reply, s}
   end
@@ -250,6 +268,12 @@ defmodule ConcreteRuntime.Bootstrap do
     persist!(path, state)
     ConcreteRuntime.Lab.note_genesis(state.genesis_complete == true)
     {:reply, :ok, %{s | state: state, snapshot: nil}}
+  end
+
+  def handle_call({:adopt_capabilities, caps}, _from, %{state: state, path: path} = s) do
+    state = %{state | capabilities: caps, capability_objects: true}
+    persist!(path, state)
+    {:reply, :ok, %{s | state: state}}
   end
 
   def handle_call({:remember_d5, public_key, did}, _from, %{state: state, path: path} = s) do
@@ -265,7 +289,10 @@ defmodule ConcreteRuntime.Bootstrap do
       not is_binary(principal_id) or principal_id == "" ->
         {:error, :capability_denied}
 
-      # King **any** cap (ADR 0005 bootstrap/do-anything): covers every action.
+      state[:capability_objects] ->
+        authorize_objects(state, principal_id, action, resource)
+
+      # Genesis, and any test that has not minted capability objects yet.
       principal_id in state.bootstrap_holders ->
         {:ok, :allowed, @bootstrap_meaning}
 
@@ -274,6 +301,34 @@ defmodule ConcreteRuntime.Bootstrap do
 
       has_matching_cap?(state, principal_id, action, resource) ->
         if abw_pass?(principal_id, matching_cap(state, principal_id, action, resource)) do
+          {:ok, :allowed, action}
+        else
+          {:error, :capability_denied}
+        end
+
+      true ->
+        {:error, :capability_denied}
+    end
+  end
+
+  defp authorize_objects(state, principal_id, action, resource) do
+    caps = state.capabilities
+
+    cond do
+      Enum.any?(caps, &(&1.holder == principal_id and &1.verb == "any")) ->
+        {:ok, :allowed, @bootstrap_meaning}
+
+      action == "mutate" ->
+        {:error, :capability_denied}
+
+      ConcreteRuntime.Capabilities.covers?(caps, principal_id, action, resource) ->
+        cap =
+          Enum.find(
+            caps,
+            &ConcreteRuntime.Capabilities.covers?([&1], principal_id, action, resource)
+          )
+
+        if abw_pass?(principal_id, cap) do
           {:ok, :allowed, action}
         else
           {:error, :capability_denied}
@@ -434,6 +489,7 @@ defmodule ConcreteRuntime.Bootstrap do
       bootstrap_capability: nil,
       bootstrap_holders: [],
       capabilities: [],
+      capability_objects: false,
       genesis_complete: false,
       cot: %{}
     }
@@ -496,6 +552,7 @@ defmodule ConcreteRuntime.Bootstrap do
         end,
       "bootstrap_holders" => state.bootstrap_holders,
       "capabilities" => Enum.map(state.capabilities, &cap_to_json/1),
+      "capability_objects" => state.capability_objects == true,
       "cot" => persisted_cot(state.cot)
     }
   end
@@ -579,6 +636,7 @@ defmodule ConcreteRuntime.Bootstrap do
       bootstrap_capability: boot_cap,
       bootstrap_holders: holders,
       capabilities: Enum.map(map["capabilities"] || [], &cap_from_json/1),
+      capability_objects: map["capability_objects"] == true,
       genesis_complete: genesis,
       cot: map["cot"] || %{}
     }

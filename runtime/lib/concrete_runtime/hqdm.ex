@@ -27,13 +27,10 @@ defmodule ConcreteRuntime.Hqdm do
   end
 
   def publish(actor_id, g_did) when is_binary(actor_id) and is_binary(g_did) do
-    # G is already minted. The leaf is found by its text, the same way `d1` is.
-    _ = g_did
-
     with {:ok, doc} <- parse_file() do
       case mint_mode() do
-        :block -> publish_block(actor_id, doc)
-        :full -> publish_full(actor_id, doc)
+        :block -> publish_block(actor_id, g_did, doc)
+        :full -> publish_full(actor_id, g_did, doc)
       end
     end
   end
@@ -70,14 +67,15 @@ defmodule ConcreteRuntime.Hqdm do
     Enum.map(triples, &rewrite_triple(&1, by_name))
   end
 
-  defp publish_block(actor_id, doc) do
+  defp publish_block(actor_id, g_did, doc) do
     with {:ok, graph} <- write_graph(actor_id, doc, %{}, "block"),
-         :ok <- fasten(actor_id, graph.did) do
+         :ok <- fasten(actor_id, graph.did),
+         :ok <- hang(actor_id, g_did, graph.did) do
       {:ok, %{did: graph.did, mint: :block}}
     end
   end
 
-  defp publish_full(actor_id, doc) do
+  defp publish_full(actor_id, g_did, doc) do
     names = hqdm_names(doc)
 
     with {:ok, created} <- mint_names(actor_id, names),
@@ -85,7 +83,8 @@ defmodule ConcreteRuntime.Hqdm do
          :ok <- move_heads(staged),
          :ok <- store_all(staged),
          {:ok, graph} <- write_graph(actor_id, doc, staged, "full"),
-         :ok <- fasten(actor_id, graph.did) do
+         :ok <- fasten(actor_id, graph.did),
+         :ok <- hang(actor_id, g_did, graph.did) do
       {:ok, %{did: graph.did, mint: :full}}
     end
   end
@@ -206,6 +205,11 @@ defmodule ConcreteRuntime.Hqdm do
       {:ok, _} -> :ok
       {:error, _} = err -> err
     end
+  end
+
+  defp hang(actor_id, g_did, graph_did) do
+    ConcreteRuntime.Progress.note("Link hqdm")
+    ConcreteRuntime.WendyLinks.from_circle(actor_id, g_did, graph_did)
   end
 
   defp rewrite_triple(%{s: s, p: p, o: o}, by_name) do

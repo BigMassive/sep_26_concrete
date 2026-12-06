@@ -3,8 +3,8 @@
 Working plan for [ADR 0015](decisions/0015-lab-checkpoint-and-capability-objects.md). Three stages, in this order. Each stage is committed on its own. Helen–Alice stays on `HQDM_MINT=block`.
 
 1. Named lab checkpoint — in the lab.
-2. Capability objects — next.
-3. Data-type block and D1–D5 — after the check reads capabilities.
+2. Capability objects — in the lab.
+3. Data-type block and D1–D5 — next.
 
 ## 1. Named lab checkpoint
 

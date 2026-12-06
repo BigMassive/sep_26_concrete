@@ -143,7 +143,20 @@ defmodule ConcreteRuntime.FoundationTest do
       leaf = leaf_text(genesis.principal.id, "foundation")
       pin = Enum.find(leaf.links, &(&1.did == cot["foundation_did"]))
       assert is_binary(pin.cid)
-      assert {:ok, 2} = ConcreteRuntime.Commit.distance(ipfs, foundation.cid, pin.cid)
+      # Create, the leaf, the link from G, then the class_of_class commit.
+      assert {:ok, 3} = ConcreteRuntime.Commit.distance(ipfs, foundation.cid, pin.cid)
+
+      any =
+        Enum.find(ConcreteRuntime.Capabilities.objects(), &(&1.verb == "any"))
+
+      assert any.holder == genesis.principal.id
+      assert Enum.any?(any.meaning, &(&1["did"] == cot["foundation_did"]))
+      assert Enum.any?(any.meaning, &(&1["did"] == cot["hqdm_did"]))
+
+      for did <- [cot["foundation_did"], cot["hqdm_did"], any.did] do
+        rec = ConcreteRuntime.DataObjects.record(did)
+        assert Enum.any?(rec.links, &(&1.did == cot["g_did"]))
+      end
 
       {:ok, first} = ConcreteRuntime.Commit.load(ipfs, pin.cid)
       assert ConcreteRuntime.Foundation.class_of_class_citation(first.content["payload"]) == nil

@@ -39,6 +39,22 @@ defmodule ConcreteRuntime.WendyLinks do
     end
   end
 
+  @doc """
+  Relate `member_did` from the circle root when that root is already an
+  information object. A caller that has not minted G yet is left alone.
+  """
+  def from_circle(actor_id, g_did, member_did)
+      when is_binary(actor_id) and is_binary(g_did) and is_binary(member_did) do
+    if is_map(ConcreteRuntime.InfoObjects.index_get(g_did)) do
+      case relate(actor_id, g_did, member_did, everyone: true) do
+        {:ok, _} -> :ok
+        {:error, _} = err -> err
+      end
+    else
+      :ok
+    end
+  end
+
   def relate(actor_id, left_did, right_did, opts \\ [])
       when is_binary(left_did) and is_binary(right_did) do
     everyone = Keyword.get(opts, :everyone, false)

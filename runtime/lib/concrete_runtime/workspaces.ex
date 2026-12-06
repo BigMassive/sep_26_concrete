@@ -675,6 +675,7 @@ defmodule ConcreteRuntime.Workspaces do
          {:ok, hqdm} <- ConcreteRuntime.Hqdm.publish(helen.id, g.did),
          :ok <-
            ConcreteRuntime.Foundation.cite_class_of_class(helen.id, foundation.did, hqdm.did),
+         :ok <- grant_any(helen.id, foundation.did, hqdm.did),
          :ok <- grant_helen_caps(helen.id, w1, w2),
          {:ok, _} <- ConcreteRuntime.IdentityProcess.ensure_started(),
          {:ok, _} <-
@@ -1000,6 +1001,24 @@ defmodule ConcreteRuntime.Workspaces do
          system: false,
          layout: layout
        }}
+    end
+  end
+
+  defp grant_any(helen_id, foundation_did, hqdm_did) do
+    meaning =
+      Enum.map([foundation_did, hqdm_did], fn did ->
+        rec = ConcreteRuntime.DataObjects.record(did)
+        %{"did" => did, "cid" => rec.cid}
+      end)
+
+    case ConcreteRuntime.Bootstrap.grant(helen_id, %{
+           holder: helen_id,
+           verb: "any",
+           resource: "*",
+           meaning: meaning
+         }) do
+      {:ok, _} -> :ok
+      {:error, _} = err -> err
     end
   end
 

@@ -30,12 +30,10 @@ defmodule ConcreteRuntime.Foundation do
   end
 
   def publish(actor_id, g_did) when is_binary(actor_id) and is_binary(g_did) do
-    # G is already minted. The leaf is found by its text, the same way `hqdm` is.
-    _ = g_did
-
     with {:ok, doc} <- parse_file(),
          {:ok, graph} <- write_graph(actor_id, doc),
-         :ok <- fasten(actor_id, graph.did) do
+         :ok <- fasten(actor_id, graph.did),
+         :ok <- hang(actor_id, g_did, graph.did) do
       {:ok, %{did: graph.did}}
     end
   end
@@ -111,6 +109,11 @@ defmodule ConcreteRuntime.Foundation do
       {:ok, _} -> :ok
       {:error, _} = err -> err
     end
+  end
+
+  defp hang(actor_id, g_did, foundation_did) do
+    ConcreteRuntime.Progress.note("Link foundation")
+    ConcreteRuntime.WendyLinks.from_circle(actor_id, g_did, foundation_did)
   end
 
   defp stage_citation(actor_id, foundation_did, citation) do

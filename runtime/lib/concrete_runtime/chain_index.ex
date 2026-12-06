@@ -45,6 +45,7 @@ defmodule ConcreteRuntime.ChainIndex do
             ConcreteRuntime.InfoObjects.install(graph.info)
             ConcreteRuntime.DataObjects.install(graph.data)
             ConcreteRuntime.Workspaces.install(graph.workspaces)
+            adopt_capabilities(graph.data)
             ConcreteRuntime.Bootstrap.replace_cot(graph.cot)
             Map.put(state, :cot, graph.cot)
 
@@ -54,6 +55,37 @@ defmodule ConcreteRuntime.ChainIndex do
 
       {:error, reason} ->
         Map.put(state, :error, reason)
+    end
+  end
+
+  defp adopt_capabilities(data) do
+    caps =
+      Enum.flat_map(data, fn rec ->
+        payload = rec.payload || %{}
+
+        if payload["kind"] == "capability" do
+          [
+            %{
+              id: rec.did,
+              holder: payload["holder"],
+              verb: payload["verb"],
+              resource: payload["resource"] || "*",
+              alpha: payload["alpha"] || 0,
+              beta: payload["beta"] || 0,
+              omega: payload["omega"] || 0,
+              workspace_cid: payload["workspace_cid"],
+              meaning: payload["meaning"] || []
+            }
+          ]
+        else
+          []
+        end
+      end)
+
+    if caps != [] do
+      ConcreteRuntime.Bootstrap.adopt_capabilities(caps)
+    else
+      :ok
     end
   end
 
