@@ -68,6 +68,14 @@ OTP does not keep a second `g_did`. When the package is configured it also does 
 
 Zeroise wipes the box. Genesis on that same chain then fails until `session-up` has published a new instance. A genesis that dies mid-way may leave orphan Identity objects. The root object moves only at the successful end.
 
+## HQDM at genesis
+
+The node ships `ontology/hqdm/hqdm-0.0.1-alpha.ttl`. Founding a circle writes that file onto the chain before the root object is filled. The code default, `HQDM_MINT=full`, mints one DID per `hqdm:` name, then one graph object whose triples use those DIDs, then a Wendy-link leaf `hqdm` from G. `rdf:` and `rdfs:` stay IRIs. Chain index records that graph as `hqdm_did`.
+
+`./scripts/session-up.sh` exports `HQDM_MINT=block`, so the usual wipe-and-test writes one data object and keeps the `hqdm:` names. `./scripts/session-up.sh --hqdm-full` exports `full`. `./scripts/godot-scenario.sh` stops when `lab/run/hqdm-mint` says `full`, because that mint does not finish inside the scenario timeout. Helen–Alice stays on the block mint.
+
+[ADR 0014](decisions/0014-type-citation-and-foundation.md) records a foundation minted before this file, and an optional `describes` citation on each content blob. That mint and that field are not in this lab yet.
+
 ## Still open (not this promotion)
 
 1. Typed Identity client from BEAM (or labelled sidecar) instead of `iota client ptb` — ADR 0002 preference; not a prerequisite for A–D.

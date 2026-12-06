@@ -32,5 +32,6 @@ Suggested template:
 | [0011](0011-wendy-link-objects.md) | Shared commit, versioned data, Wendy-link objects | accepted |
 | [0012](0012-issuance-is-inventory.md) | Issuance document is inventory; W0 and login bind a principal | accepted |
 | [0013](0013-chain-is-the-copy.md) | Chain is the only copy of chain facts; one shared root holds G | accepted |
+| [0014](0014-type-citation-and-foundation.md) | A content blob cites its type; the walk ends at a foundation | accepted |
 
 Further open questions are listed in [03-architecture.md](../03-architecture.md).
