@@ -118,7 +118,8 @@ defmodule ConcreteRuntime.ChainIndex do
       "d2_did" => leaf_target(info, "d2"),
       "d3_did" => leaf_target(info, "d3"),
       "d4_did" => leaf_target(info, "d4"),
-      "d5" => d5_map(info, by_did)
+      "d5" => d5_map(info, by_did),
+      "hqdm_did" => leaf_target(info, "hqdm")
     }
 
     cot = %{cot | "g_did" => cot["g_did"] || g_from_circle(info)}

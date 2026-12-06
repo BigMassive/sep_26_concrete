@@ -40,6 +40,20 @@ defmodule ConcreteRuntime.DataObjects do
     end
   end
 
+  @doc false
+  def stage_payload(actor_id, did, payload)
+      when is_binary(actor_id) and is_binary(did) and is_map(payload) do
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "mutate"),
+         rec when not is_nil(rec) <- record(did),
+         :ok <- require_ipfs(),
+         {:ok, draft} <- rewrite_draft(rec, payload) do
+      {:ok, draft}
+    else
+      nil -> {:error, :not_found}
+      {:error, _} = err -> err
+    end
+  end
+
   def update(actor_id, did, payload, links) do
     _ = links
 

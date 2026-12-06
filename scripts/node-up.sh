@@ -28,7 +28,8 @@ if [[ -z "${IOTA_IDENTITY_PKG_ID:-}" && -f "${PKG_FILE}" ]]; then
   export IOTA_IDENTITY_PKG_ID
 fi
 
-mkdir -p "${CONCRETE_DATA_DIR}"
+mkdir -p "${CONCRETE_DATA_DIR}" "${ROOT}/lab/run"
+printf '%s\n' "${HQDM_MINT:-full}" >"${ROOT}/lab/run/hqdm-mint"
 cd "${ROOT}/runtime"
 
 if [[ ! -d deps ]] || [[ ! -d _build ]]; then

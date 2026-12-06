@@ -18,6 +18,15 @@ PORT="${CONCRETE_GODOT_PORT:-24567}"
 HTTP_PORT="${CONCRETE_HTTP_PORT:-4000}"
 NAME="${1:-helen-alice}"
 PINS="${RUN}/scenario-pins.txt"
+MINT_FILE="${RUN}/hqdm-mint"
+
+if [[ -f "${MINT_FILE}" ]] && [[ "$(tr -d '[:space:]' <"${MINT_FILE}")" == "full" ]]; then
+  echo "HQDM_MINT=full is running on this node." >&2
+  echo "That founding mints one DID per HQDM name and takes longer than this scenario's 900s limit." >&2
+  echo "Use ./scripts/session-up.sh for the block mint, then run this scenario." >&2
+  echo "A full founding needs a long client." >&2
+  exit 1
+fi
 
 write_pins() {
   python3 - "${LOG}" "${PINS}" "${NAME}" <<'PY'

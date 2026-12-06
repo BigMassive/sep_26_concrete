@@ -55,6 +55,7 @@ defmodule ConcreteRuntime.TestKit do
   def put_fakes do
     Application.put_env(:concrete_runtime, :ipfs, FakeIPFS)
     Application.put_env(:concrete_runtime, :iota_identity, UnconfiguredIdentity)
+    Application.put_env(:concrete_runtime, :hqdm_mint, :block)
   end
 
   def clear_fakes do
@@ -62,6 +63,7 @@ defmodule ConcreteRuntime.TestKit do
     Application.delete_env(:concrete_runtime, :iota_identity)
     Application.delete_env(:concrete_runtime, :user_identity)
     Application.delete_env(:concrete_runtime, :cot_root)
+    Application.delete_env(:concrete_runtime, :hqdm_mint)
   end
 
   def helen_attrs do
