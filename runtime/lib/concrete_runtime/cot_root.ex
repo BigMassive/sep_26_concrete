@@ -135,7 +135,9 @@ defmodule ConcreteRuntime.CotRoot do
 
   defp identity_configured? do
     mod = Application.get_env(:concrete_runtime, :iota_identity, ConcreteRuntime.IotaIdentity)
-    function_exported?(mod, :configured?, 0) and mod.configured?()
+
+    Code.ensure_loaded?(mod) and function_exported?(mod, :configured?, 0) and
+      mod.configured?()
   end
 
   defp root_object_id do

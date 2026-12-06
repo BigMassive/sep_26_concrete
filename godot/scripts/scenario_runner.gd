@@ -69,6 +69,8 @@ func _do_step(step: String) -> String:
 			return await _sit_named("Helen")
 		"helen_genesis":
 			return await _helen_genesis()
+		"helen_login":
+			return await _helen_login()
 		"alice_give_slip":
 			return await _alice_give_slip()
 		"helen_w1":
@@ -124,6 +126,38 @@ func _wait_genesis() -> String:
 				return status
 		await get_tree().create_timer(0.2).timeout
 	return "genesis_timeout"
+
+
+func _helen_login() -> String:
+	var err := await _sit_named("Helen")
+	if not err.is_empty():
+		return err
+	err = await _wait_idle(20000)
+	if not err.is_empty():
+		return err
+	var console: NodeConsole = world.console
+	console._show_login()
+	var fields := _line_edits()
+	var user := fields.get("LoginUser") as LineEdit
+	var key := fields.get("LoginKey") as LineEdit
+	var pin := fields.get("LoginPin") as LineEdit
+	if user == null or key == null or pin == null:
+		return "login_fields_missing"
+	if user.text != "Helen" or key.text != "paper-helen-sk":
+		return "login_not_helen"
+	pin.text = _pin
+	pin.text_changed.emit(_pin)
+	if not _press("Login"):
+		return "login_button_missing"
+	var deadline := Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < deadline:
+		if console._pending.is_empty() and console.session_username == "Helen" and console._screen == "launcher":
+			return ""
+		var status := str(console.status_label.text)
+		if status.begins_with("Login failed") or status.contains("occupied"):
+			return status
+		await get_tree().create_timer(0.2).timeout
+	return "login_timeout"
 
 
 func _alice_give_slip() -> String:

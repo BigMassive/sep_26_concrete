@@ -7,6 +7,7 @@ defmodule ConcreteRuntime.ChainIndex do
   lab-DID files remain the store.
   """
   use GenServer
+  require Logger
 
   def start_link(opts) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -31,15 +32,34 @@ defmodule ConcreteRuntime.ChainIndex do
     {:reply, :ok, do_rebuild(state)}
   end
 
+  @impl true
+  def handle_info(:rebuild_later, state) do
+    {:noreply, do_rebuild(state)}
+  end
+
   defp do_rebuild(state) do
     case ConcreteRuntime.CotRoot.read() do
       :unconfigured ->
-        state
+        Logger.warning(
+          "chain rebuild skipped: identity unconfigured " <>
+            "pkg=#{inspect(ConcreteRuntime.IotaIdentity.package_id())} " <>
+            "env=#{inspect(System.get_env("IOTA_IDENTITY_PKG_ID"))}"
+        )
+
+        if state[:retried] do
+          state
+        else
+          Process.send_after(self(), :rebuild_later, 2_000)
+          Map.put(state, :retried, true)
+        end
 
       {:ok, %{filled: false}} ->
+        Logger.warning("chain rebuild skipped: root has no G")
         state
 
       {:ok, %{filled: true, g_did: g_did}} when is_binary(g_did) ->
+        Logger.warning("chain rebuild walking #{g_did}")
+
         case walk(g_did) do
           {:ok, graph} ->
             ConcreteRuntime.InfoObjects.install(graph.info)
@@ -47,13 +67,16 @@ defmodule ConcreteRuntime.ChainIndex do
             ConcreteRuntime.Workspaces.install(graph.workspaces)
             adopt_capabilities(graph.data)
             ConcreteRuntime.Bootstrap.replace_cot(graph.cot)
+            Logger.warning("chain rebuild installed #{map_size(graph.cot)} index fields")
             Map.put(state, :cot, graph.cot)
 
           {:error, reason} ->
+            Logger.error("chain rebuild failed: #{inspect(reason)}")
             Map.put(state, :error, reason)
         end
 
       {:error, reason} ->
+        Logger.error("chain rebuild could not read the root: #{inspect(reason)}")
         Map.put(state, :error, reason)
     end
   end
@@ -104,7 +127,7 @@ defmodule ConcreteRuntime.ChainIndex do
     else
       case load_node(did, ipfs) do
         {:ok, node} ->
-          next = rest ++ neighbour_dids(node.links)
+          next = rest ++ neighbour_dids(node.loaded.links)
           do_walk(next, MapSet.put(seen, did), [node | nodes], ipfs)
 
         {:error, reason} ->
@@ -211,9 +234,10 @@ defmodule ConcreteRuntime.ChainIndex do
       text = node.loaded.content["text"] || ""
       String.starts_with?(text, "workspace-title-")
     end)
-    |> Enum.map(fn node ->
-      id = String.replace_prefix(node.loaded.content["text"], "workspace-title-", "")
-      data_did = linked_data(node, by_did)
+    |> Enum.map(fn leaf ->
+      id = String.replace_prefix(leaf.loaded.content["text"], "workspace-title-", "")
+      title = title_node(leaf, by_did) || leaf
+      data_did = linked_data(title, by_did)
       data = data_did && by_did[data_did]
       payload = data && data.loaded.content["payload"]
 
@@ -221,13 +245,22 @@ defmodule ConcreteRuntime.ChainIndex do
         id: id,
         data_did: data_did,
         data_cid: data && data.head,
-        title_did: node.did,
+        title_did: title.did,
         locked: payload && payload["locked"] == true,
         system: false,
         layout: (payload && payload["layout"]) || %{}
       }
     end)
     |> Enum.reject(&is_nil(&1.data_did))
+  end
+
+  defp title_node(leaf, by_did) do
+    leaf.loaded.links
+    |> Enum.flat_map(fn entry -> Enum.map(entry.ends, & &1.did) end)
+    |> Enum.find_value(fn did ->
+      other = by_did[did]
+      if other && other.info?, do: other
+    end)
   end
 
   defp linked_data(node, by_did) do
