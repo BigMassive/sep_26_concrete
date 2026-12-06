@@ -4,7 +4,7 @@ Working plan for [ADR 0015](decisions/0015-lab-checkpoint-and-capability-objects
 
 1. Named lab checkpoint — in the lab.
 2. Capability objects — in the lab.
-3. Data-type block and D1–D5 — next.
+3. Data-type block and D1–D5 — in the lab.
 
 ## 1. Named lab checkpoint
 

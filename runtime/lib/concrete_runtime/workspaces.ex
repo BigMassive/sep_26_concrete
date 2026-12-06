@@ -623,16 +623,26 @@ defmodule ConcreteRuntime.Workspaces do
          pin <- to_string(attrs[:pin] || attrs["pin"]),
          :ok <- ConcreteRuntime.Progress.note("D1"),
          {:ok, d1} <-
-           ConcreteRuntime.DataObjects.create(helen.id, "d1", %{pubkeys: [helen.id]}, []),
+           ConcreteRuntime.DataObjects.create(
+             helen.id,
+             "d1",
+             ConcreteRuntime.Directories.empty_set("Membership"),
+             []
+           ),
          :ok <- ConcreteRuntime.Progress.note("D2"),
          {:ok, d2} <-
-           ConcreteRuntime.DataObjects.create(helen.id, "d2", %{eks: [ek]}, []),
+           ConcreteRuntime.DataObjects.create(
+             helen.id,
+             "d2",
+             ConcreteRuntime.Directories.empty_set("Node"),
+             []
+           ),
          :ok <- ConcreteRuntime.Progress.note("D3"),
          {:ok, d3} <-
            ConcreteRuntime.DataObjects.create(
              helen.id,
              "d3",
-             %{pairs: [%{public_key: helen.id, username: helen.display_name}]},
+             ConcreteRuntime.Directories.empty_set("DisplayName"),
              []
            ),
          :ok <- ConcreteRuntime.Progress.note("D4"),
@@ -640,7 +650,7 @@ defmodule ConcreteRuntime.Workspaces do
            ConcreteRuntime.DataObjects.create(
              helen.id,
              "d4",
-             %{pairs: [%{public_key: helen.id, pin: pin}]},
+             ConcreteRuntime.Directories.empty_set("Pin"),
              [],
              read_holders: :bootstrap
            ),
@@ -649,7 +659,7 @@ defmodule ConcreteRuntime.Workspaces do
            ConcreteRuntime.DataObjects.create(
              helen.id,
              "d5",
-             %{public_key: helen.id, username: helen.display_name},
+             %{"kind" => "individual", "class" => "DiscoveryRoot"},
              [],
              write_holders: [helen.id]
            ),
@@ -677,6 +687,22 @@ defmodule ConcreteRuntime.Workspaces do
            ConcreteRuntime.Foundation.cite_class_of_class(helen.id, foundation.did, hqdm.did),
          :ok <- grant_any(helen.id, foundation.did, hqdm.did),
          :ok <- grant_helen_caps(helen.id, w1, w2),
+         {:ok, types} <-
+           ConcreteRuntime.DataTypes.publish(helen.id, g.did, foundation.did, hqdm.did),
+         {:ok, _} <-
+           ConcreteRuntime.Directories.enrol_founder(helen.id, %{
+             public_key: helen.id,
+             username: helen.display_name,
+             pin: pin,
+             ek: ek,
+             d1: d1.did,
+             d2: d2.did,
+             d3: d3.did,
+             d4: d4.did,
+             d5: d5.did,
+             describes: %{"did" => types.did, "cid" => types.cid}
+           }),
+         :ok <- describe_capabilities(helen.id, types),
          {:ok, _} <- ConcreteRuntime.IdentityProcess.ensure_started(),
          {:ok, _} <-
            ConcreteRuntime.Session.put(helen, ConcreteRuntime.IdentityProcess.passing_abw()),
@@ -688,7 +714,8 @@ defmodule ConcreteRuntime.Workspaces do
            "d4_did" => d4.did,
            "d5" => %{helen.id => d5.did},
            "hqdm_did" => hqdm.did,
-           "foundation_did" => foundation.did
+           "foundation_did" => foundation.did,
+           "data_types_did" => types.did
          },
          :ok <- ConcreteRuntime.CotRoot.commit(g.identity_object_id || g.did),
          :ok <- ConcreteRuntime.Bootstrap.finish_genesis(cot) do
@@ -756,9 +783,16 @@ defmodule ConcreteRuntime.Workspaces do
            ConcreteRuntime.DataObjects.create(
              actor_id,
              "d5",
-             %{public_key: alice.id, username: username},
+             %{
+               "kind" => "individual",
+               "class" => "DiscoveryRoot",
+               "person" => ConcreteRuntime.Directories.person_for_key(alice.id),
+               "public_key" => alice.id,
+               "username" => username
+             },
              [],
-             write_holders: [alice.id]
+             write_holders: [alice.id],
+             describes: data_type_citation()
            ),
          :ok <- mint_named_leaf(actor_id, "d5", d5.did, true),
          :ok <- relate_ok(actor_id, cot["g_did"], d5.did, true),
@@ -1084,24 +1118,97 @@ defmodule ConcreteRuntime.Workspaces do
   end
 
   defp append_d1(actor_id, did, pk) do
-    rec = ConcreteRuntime.DataObjects.record(did)
-    keys = rec.payload["pubkeys"] || []
-    keys = Enum.uniq(keys ++ [pk])
-    ConcreteRuntime.DataObjects.update(actor_id, did, %{pubkeys: keys}, rec.links)
+    person = ConcreteRuntime.Directories.person_for_key(pk)
+
+    with {:ok, person_did} <- ensure_person(actor_id, pk, person) do
+      ConcreteRuntime.Directories.ensure_member(actor_id, did, "Membership", %{
+        person: person_did
+      })
+    end
   end
 
   defp append_d3(actor_id, did, pk, username) do
-    rec = ConcreteRuntime.DataObjects.record(did)
-    pairs = rec.payload["pairs"] || []
-    pairs = pairs ++ [%{"public_key" => pk, "username" => username}]
-    ConcreteRuntime.DataObjects.update(actor_id, did, %{pairs: pairs}, rec.links)
+    person = ConcreteRuntime.Directories.person_for_key(pk)
+
+    with {:ok, person_did} <- ensure_person(actor_id, pk, person) do
+      ConcreteRuntime.Directories.ensure_member(actor_id, did, "DisplayName", %{
+        person: person_did,
+        username: username
+      })
+    end
   end
 
   defp append_d4(actor_id, did, pk, pin) do
-    rec = ConcreteRuntime.DataObjects.record(did)
-    pairs = rec.payload["pairs"] || []
-    pairs = pairs ++ [%{"public_key" => pk, "pin" => pin}]
-    ConcreteRuntime.DataObjects.update(actor_id, did, %{pairs: pairs}, rec.links)
+    person = ConcreteRuntime.Directories.person_for_key(pk)
+
+    with {:ok, person_did} <- ensure_person(actor_id, pk, person) do
+      ConcreteRuntime.Directories.ensure_member(actor_id, did, "Pin", %{
+        person: person_did,
+        pin: pin
+      })
+    end
+  end
+
+  defp ensure_person(_actor_id, _pk, person) when is_binary(person), do: {:ok, person}
+
+  defp ensure_person(actor_id, pk, _) do
+    describes = data_type_citation()
+
+    with {:ok, made} <-
+           ConcreteRuntime.DataObjects.create(
+             actor_id,
+             "Person",
+             %{"kind" => "individual", "class" => "Person"},
+             [],
+             describes: describes
+           ),
+         {:ok, _} <-
+           ConcreteRuntime.DataObjects.create(
+             actor_id,
+             "PublicKey",
+             %{
+               "kind" => "individual",
+               "class" => "PublicKey",
+               "person" => made.did,
+               "public_key" => pk
+             },
+             [],
+             describes: describes
+           ) do
+      {:ok, made.did}
+    end
+  end
+
+  defp data_type_citation do
+    cot = ConcreteRuntime.Bootstrap.cot_index() || %{}
+    did = cot["data_types_did"]
+    rec = is_binary(did) && ConcreteRuntime.DataObjects.record(did)
+    if rec, do: %{"did" => did, "cid" => rec.cid}, else: nil
+  end
+
+  defp describe_capabilities(actor_id, types) do
+    citation = %{"did" => types.did, "cid" => types.cid}
+
+    Enum.reduce_while(ConcreteRuntime.Bootstrap.capabilities(actor_id), :ok, fn cap, :ok ->
+      # Helen's list is not every capability. Describe every minted object.
+      _ = cap
+      {:cont, :ok}
+    end)
+
+    Enum.reduce_while(ConcreteRuntime.DataObjects.records(), :ok, fn rec, :ok ->
+      if rec.payload["kind"] == "capability" do
+        payload = Map.put(rec.payload, "class", "Capability")
+
+        case ConcreteRuntime.DataObjects.update(actor_id, rec.did, payload, rec.links,
+               describes: citation
+             ) do
+          {:ok, _} -> {:cont, :ok}
+          {:error, _} = err -> {:halt, err}
+        end
+      else
+        {:cont, :ok}
+      end
+    end)
   end
 
   defp add_reader_to_g(actor_id, g_did, pk) do

@@ -32,7 +32,8 @@ defmodule ConcreteRuntime.DataObjects do
            write_draft(
              payload,
              Keyword.get(opts, :read_holders, :members),
-             Keyword.get(opts, :write_holders, :bootstrap)
+             Keyword.get(opts, :write_holders, :bootstrap),
+             Keyword.get(opts, :describes)
            ),
          {:ok, named} <- attach_name(draft),
          :ok <- store_staged(named) do
@@ -54,13 +55,13 @@ defmodule ConcreteRuntime.DataObjects do
     end
   end
 
-  def update(actor_id, did, payload, links) do
+  def update(actor_id, did, payload, links, opts \\ []) do
     _ = links
 
     with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "mutate"),
          rec when not is_nil(rec) <- record(did),
          :ok <- require_ipfs(),
-         {:ok, draft} <- rewrite_draft(rec, payload),
+         {:ok, draft} <- rewrite_draft(rec, payload, Keyword.get(opts, :describes)),
          {:ok, named} <- sync_head(draft),
          :ok <- store_staged(named) do
       {:ok, public(named)}
@@ -111,6 +112,13 @@ defmodule ConcreteRuntime.DataObjects do
 
     case user_list_payload(cot["d1_did"] || "") do
       {:ok, ids} -> ids
+      _ -> []
+    end
+  end
+
+  def records do
+    case ConcreteRuntime.ServerCall.call(__MODULE__, :records) do
+      list when is_list(list) -> list
       _ -> []
     end
   end
@@ -349,7 +357,10 @@ defmodule ConcreteRuntime.DataObjects do
         rec ->
           case ConcreteRuntime.Commit.load(ipfs(), rec.cid) do
             {:ok, %{content: %{"payload" => payload}}} when is_map(payload) ->
-              ids = payload["users"] || payload["pubkeys"] || []
+              ids =
+                payload["users"] ||
+                  ConcreteRuntime.Directories.public_keys(s.records, %{payload: payload})
+
               if is_list(ids), do: {:ok, ids}, else: {:error, :not_a_user_list}
 
             _ ->
@@ -358,6 +369,10 @@ defmodule ConcreteRuntime.DataObjects do
       end
 
     {:reply, reply, s}
+  end
+
+  def handle_call(:records, _from, s) do
+    {:reply, s.records, s}
   end
 
   def handle_call(:all_dids, _from, s) do
@@ -419,11 +434,12 @@ defmodule ConcreteRuntime.DataObjects do
   def handle_call({:lookup_username, username}, _from, s) do
     d3 = cot_record(s.records, "d3_did")
 
+    pairs = (d3 && ConcreteRuntime.Directories.username_pairs(s.records, d3)) || []
+
     reply =
-      case d3 &&
-             Enum.find(pairs(d3), fn p ->
-               p["username"] == username or p[:username] == username
-             end) do
+      case Enum.find(pairs, fn p ->
+             (p["username"] || p[:username]) == username
+           end) do
         nil ->
           {:error, :unknown_username}
 
@@ -440,7 +456,7 @@ defmodule ConcreteRuntime.DataObjects do
 
   def handle_call({:member_d1, public_key}, _from, s) do
     d1 = cot_record(s.records, "d1_did")
-    keys = (d1 && d1.payload["pubkeys"]) || (d1 && d1.payload[:pubkeys]) || []
+    keys = (d1 && ConcreteRuntime.Directories.public_keys(s.records, d1)) || []
 
     reply = if public_key in keys, do: :ok, else: {:error, :not_on_d1}
     {:reply, reply, s}
@@ -449,9 +465,10 @@ defmodule ConcreteRuntime.DataObjects do
   def handle_call({:check_pin, public_key, pin}, _from, s) do
     d4 = cot_record(s.records, "d4_did")
 
+    pairs = (d4 && ConcreteRuntime.Directories.pin_pairs(s.records, d4)) || []
+
     reply =
-      case d4 &&
-             Enum.find(pairs(d4), fn p -> (p["public_key"] || p[:public_key]) == public_key end) do
+      case Enum.find(pairs, fn p -> (p["public_key"] || p[:public_key]) == public_key end) do
         nil ->
           {:error, :pin_mismatch}
 
@@ -468,7 +485,7 @@ defmodule ConcreteRuntime.DataObjects do
 
     names =
       (d3 &&
-         Enum.map(pairs(d3), fn p ->
+         Enum.map(ConcreteRuntime.Directories.username_pairs(s.records, d3), fn p ->
            %{
              username: p["username"] || p[:username],
              public_key: p["public_key"] || p[:public_key]
@@ -505,7 +522,7 @@ defmodule ConcreteRuntime.DataObjects do
     end
   end
 
-  defp write_draft(payload, read_holders, write_holders) do
+  defp write_draft(payload, read_holders, write_holders, describes) do
     payload = stringify_keys(payload)
 
     rec0 = %{
@@ -519,7 +536,7 @@ defmodule ConcreteRuntime.DataObjects do
 
     with {:ok, cid} <-
            ConcreteRuntime.Commit.write(ipfs(),
-             content: ConcreteRuntime.Commit.data_content(payload),
+             content: content_blob(payload, describes),
              links: [],
              parent: nil
            ) do
@@ -527,16 +544,21 @@ defmodule ConcreteRuntime.DataObjects do
     end
   end
 
-  defp rewrite_draft(rec, payload) do
+  defp rewrite_draft(rec, payload, describes \\ nil) do
     payload = stringify_keys(payload)
 
     with {:ok, cid} <-
            ConcreteRuntime.Commit.advance(ipfs(), rec.cid,
-             content: ConcreteRuntime.Commit.data_content(payload)
+             content: content_blob(payload, describes)
            ) do
       {:ok, %{rec | cid: cid, payload: payload}}
     end
   end
+
+  defp content_blob(payload, nil), do: ConcreteRuntime.Commit.data_content(payload)
+
+  defp content_blob(payload, describes),
+    do: ConcreteRuntime.Commit.data_content(payload, describes: describes)
 
   defp rewrite(rec, payload) do
     payload = stringify_keys(payload)
@@ -742,7 +764,7 @@ defmodule ConcreteRuntime.DataObjects do
 
   defp d1_member?(records, actor_id) do
     d1 = cot_record(records, "d1_did")
-    keys = (d1 && (d1.payload["pubkeys"] || d1.payload[:pubkeys] || [])) || []
+    keys = (d1 && ConcreteRuntime.Directories.public_keys(records, d1)) || []
     actor_id in keys
   end
 
@@ -768,11 +790,6 @@ defmodule ConcreteRuntime.DataObjects do
       identity_object_id: Map.get(rec, :identity_object_id),
       controller_cap_id: Map.get(rec, :controller_cap_id)
     }
-  end
-
-  defp pairs(rec) do
-    p = rec.payload["pairs"] || rec.payload[:pairs] || []
-    p
   end
 
   defp encode_links(nil), do: []

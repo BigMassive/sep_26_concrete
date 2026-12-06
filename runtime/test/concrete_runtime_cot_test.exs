@@ -42,10 +42,10 @@ defmodule ConcreteRuntime.CotTest do
     assert String.match?(introduced.pin, ~r/^\d{5}$/)
 
     d1 = ConcreteRuntime.DataObjects.record(genesis.d1_did)
-    assert alice.public_key in d1.payload["pubkeys"]
+    assert alice.public_key in ConcreteRuntime.Directories.public_keys(d1)
 
     d2 = ConcreteRuntime.DataObjects.record(genesis.d2_did)
-    refute alice.public_key in (d2.payload["eks"] || [])
+    refute alice.public_key in ConcreteRuntime.Directories.endorsement_keys(d2)
 
     assert {:error, :capability_denied} =
              ConcreteRuntime.DataObjects.update(
@@ -157,7 +157,7 @@ defmodule ConcreteRuntime.CotTest do
 
     {:ok, d4_helen} = ConcreteRuntime.DataObjects.get(helen, genesis.d4_did)
     refute Map.get(d4_helen, :marker, false)
-    assert d4_helen.payload["pairs"]
+    assert ConcreteRuntime.Directories.pin_pairs(d4_helen) != []
   end
 
   test "W2 link_dids records every chosen target and still auto-links D5", %{
@@ -282,7 +282,10 @@ defmodule ConcreteRuntime.CotTest do
 
   test "W1 rolls back a half-admitted user", %{helen: helen, genesis: genesis} do
     alice = TestKit.alice_attrs()
-    before_keys = ConcreteRuntime.DataObjects.record(genesis.d1_did).payload["pubkeys"]
+
+    before_keys =
+      ConcreteRuntime.Directories.public_keys(ConcreteRuntime.DataObjects.record(genesis.d1_did))
+
     before_ids = Enum.map(ConcreteRuntime.Bootstrap.status().principals, & &1.id)
 
     TestKit.Store.succeed_then_fail(0)
@@ -294,7 +297,12 @@ defmodule ConcreteRuntime.CotTest do
              })
 
     assert Enum.map(ConcreteRuntime.Bootstrap.status().principals, & &1.id) == before_ids
-    assert ConcreteRuntime.DataObjects.record(genesis.d1_did).payload["pubkeys"] == before_keys
+
+    assert ConcreteRuntime.Directories.public_keys(
+             ConcreteRuntime.DataObjects.record(genesis.d1_did)
+           ) ==
+             before_keys
+
     refute ConcreteRuntime.Bootstrap.lookup_principal(alice.public_key)
 
     assert {:ok, _} =
@@ -442,7 +450,7 @@ defmodule ConcreteRuntime.CotTest do
 
     {:ok, d1_alice} = ConcreteRuntime.DataObjects.get(alice.public_key, genesis.d1_did)
     refute Map.get(d1_alice, :marker, false)
-    assert alice.public_key in d1_alice.payload["pubkeys"]
+    assert alice.public_key in ConcreteRuntime.Directories.public_keys(d1_alice)
 
     :ok = ConcreteRuntime.Workspaces.logout(helen)
 

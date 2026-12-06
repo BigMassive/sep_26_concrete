@@ -1,0 +1,24 @@
+# Data types. Members of foundation:DataType. Sign types cite hqdm:pattern.
+# Relationship types cite hqdm:kind_of_relationship_with_signature.
+# rdf: and rdfs: stay IRIs. The file is not a second copy of HQDM.
+
+@prefix data: <urn:concrete:data#> .
+@prefix foundation: <urn:concrete:foundation#> .
+@prefix hqdm: <urn:concrete:hqdm#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+data:Person rdf:type foundation:DataType .
+data:DisplayName rdf:type foundation:DataType .
+data:DisplayName rdf:type hqdm:pattern .
+data:PublicKey rdf:type foundation:DataType .
+data:PublicKey rdf:type hqdm:pattern .
+data:Pin rdf:type foundation:DataType .
+data:Pin rdf:type hqdm:pattern .
+data:EndorsementKey rdf:type foundation:DataType .
+data:EndorsementKey rdf:type hqdm:pattern .
+data:Node rdf:type foundation:DataType .
+data:Membership rdf:type foundation:DataType .
+data:Membership rdf:type hqdm:kind_of_relationship_with_signature .
+data:DiscoveryRoot rdf:type foundation:DataType .
+data:Capability rdf:type foundation:DataType .

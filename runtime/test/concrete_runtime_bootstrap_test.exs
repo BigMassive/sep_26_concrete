@@ -199,7 +199,7 @@ defmodule ConcreteRuntime.BootstrapTest do
     assert {:ok, :allowed, _} = ConcreteRuntime.Bootstrap.authorize(status.king.id, "mutate")
 
     d2 = ConcreteRuntime.DataObjects.record(result.d2_did)
-    assert result.ek_public_key in d2.payload["eks"]
+    assert result.ek_public_key in ConcreteRuntime.Directories.endorsement_keys(d2)
     assert ConcreteRuntime.Vault.usable?(status.king.id)
   end
 
