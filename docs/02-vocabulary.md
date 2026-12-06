@@ -48,6 +48,7 @@ Single place for terms used in this prototype. Prefer these spellings in docs an
 | **Slice / stub / paper** | Triage for concepts: implement now / placeholder interface / document only. |
 | **Residue** | Idea or pattern kept from a discarded prototype. |
 | **Lab harness** | Disposable Docker Compose (etc.) topology for demos — not the product node architecture. |
+| **Lab checkpoint** | Named copy of `lab/data/` (IPFS, IOTA, the node directory, and the vaults). Loading it starts that circle again and does not publish a new package. Harness, not a second ledger, and not the Godot outer lobby. ([ADR 0015](decisions/0015-lab-checkpoint-and-capability-objects.md)) |
 | **Godot** | OSS UI veneer: thin **physical-world** view (environments, avatars, drawn nodes). Not durable ground truth ([ADR 0004](decisions/0004-world-state-supervisor.md)). 3D scenario worlds: [ADR 0009](decisions/0009-godot-scenario-worlds.md). |
 | **Scenario world** | Named, loadable demo starting condition. Two kinds: **blank** (no chain history) and **full snapshot** (Godot + IOTA/IPFS/OTP). Includes all personas. **Lab harness**, not head authority ([09](09-godot-scenario-worlds.md)). |
 | **Node console** | In-world screen on a node prop (e.g. laptop). Player mouse/keyboard drive that nested UI; still OTP HTTP only. |

@@ -29,3 +29,4 @@ The walk has to stop. A type commit can cite another type. `DisplayName` cites s
 - Existing commits stay readable with no citation.
 - A citation and an IPFS pin are different acts. Citing a type does not tell IPFS to keep a block.
 - The checker is still not frozen to one ontology file. A later citation may name a newer HQDM, or the published IES top and core. An existing citation keeps the commit it named.
+- [ADR 0015](0015-lab-checkpoint-and-capability-objects.md) replaces the build order in these consequences. The citation and the foundation stand. The order is a lab checkpoint, then capability objects, then the data-type block and the D1–D5 reshape together.

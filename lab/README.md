@@ -19,17 +19,21 @@ Stop:
 
 ## Test sessions — start clean, then wipe
 
-**Until the owner says otherwise, runs are not coherent with each other.** Do not keep a Circle of Trust, chain id, checkpoint, identity package id, or OTP node between tests.
+A blank circle is not kept between tests. A named **lab checkpoint** continues one circle ([ADR 0015](../docs/decisions/0015-lab-checkpoint-and-capability-objects.md)).
 
 ```bash
 ./scripts/session-up.sh            # wipe, lab, identity publish, OTP in the background
 ./scripts/session-up.sh --godot    # same, and open the windowed veneer
+./scripts/session-save.sh before-capabilities
+./scripts/session-load.sh before-capabilities
 ./scripts/session-down.sh          # stop Godot and OTP, wipe, check the ports
 ```
 
 `session-up` stops anything still running, deletes `lab/data/` (IPFS swarm, IOTA genesis, identity package, node, vault), brings the harness up, publishes the Identity package for that genesis, and leaves OTP detached. Logs and pids are in `lab/run/`. The Identity Move sources stay in `lab/cache/` so the next session does not clone them again.
 
-`session-down` confirms nothing is left: no `sep26_lab_*` containers, no Godot for this repo, no `mix run`, `lab/data/` gone, and ports **4000**, **5001**, **8080**, **9000**, **9123**, and **24567** clear. Root-owned container files are removed in Docker when the host user cannot delete them.
+`session-save` stops the lab and copies `lab/data/` to `lab/saves/<name>/`, with the mint mode beside it. `session-load` puts that copy back, starts IPFS and IOTA, and starts OTP. It does not publish a new package. Checkpoints are gitignored.
+
+`session-down` confirms nothing is left: no `sep26_lab_*` containers, no Godot for this repo, no `mix run`, `lab/data/` gone, and ports **4000**, **5001**, **8080**, **9000**, **9123**, and **24567** clear. Root-owned container files are removed in Docker when the host user cannot delete them. `session-down --keep` stops the containers and leaves `lab/data/` for the copy.
 
 The lower-level commands are still `lab-up.sh`, `identity-publish.sh`, `node-up.sh`, and `lab-down.sh`.
 

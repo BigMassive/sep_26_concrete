@@ -1,7 +1,23 @@
 #!/usr/bin/env bash
-# Stop this project's Godot and OTP processes, wipe the lab, and check the ports.
-# Usage: ./scripts/session-down.sh
+# Stop this project's Godot and OTP processes and check the ports.
+# Usage: ./scripts/session-down.sh [--keep]
+#   --keep  stop the containers and leave lab/data in place (a checkpoint copies it)
 set -euo pipefail
+
+KEEP=0
+for arg in "$@"; do
+  case "${arg}" in
+    --keep) KEEP=1 ;;
+    -h|--help)
+      echo "Usage: ./scripts/session-down.sh [--keep]"
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: ${arg}" >&2
+      exit 1
+      ;;
+  esac
+done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT_REAL="$(readlink -f "${ROOT}")"
@@ -96,7 +112,7 @@ assert_clear() {
     echo "lab containers still present: ${names}" >&2
     failed=1
   fi
-  if [[ -d "${ROOT}/lab/data" ]]; then
+  if [[ "${KEEP}" -eq 0 && -d "${ROOT}/lab/data" ]]; then
     echo "lab/data still exists after wipe" >&2
     failed=1
   fi
@@ -109,6 +125,12 @@ stop_otp
 wait_gone
 rm -f "${RUN}/node.pid" "${RUN}/godot.pid" "${RUN}/scenario.pid"
 
-"${ROOT}/scripts/lab-down.sh" --wipe
-assert_clear
-echo "Session is down. Ports ${PORTS[*]} are clear."
+if [[ "${KEEP}" -eq 1 ]]; then
+  "${ROOT}/scripts/lab-down.sh"
+  assert_clear
+  echo "Session is stopped. lab/data is still on disk. Ports ${PORTS[*]} are clear."
+else
+  "${ROOT}/scripts/lab-down.sh" --wipe
+  assert_clear
+  echo "Session is down. Ports ${PORTS[*]} are clear."
+fi

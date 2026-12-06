@@ -30,10 +30,12 @@ The first Godot launch imports the project when `godot/.godot/` is missing. That
 
 ## Run it
 
-A test starts clean and ends wiped. The steps are in [lab/README.md](lab/README.md#test-sessions--start-clean-then-wipe).
+A blank test starts clean and ends wiped. A named lab checkpoint continues one circle. The steps are in [lab/README.md](lab/README.md#test-sessions--start-clean-then-wipe).
 
 ```bash
 ./scripts/session-up.sh --godot          # wipe, IPFS + IOTA, identity publish, OTP, Godot window
+./scripts/session-save.sh name           # stop, copy lab/data to lab/saves/name
+./scripts/session-load.sh name           # restore that circle, no new publish
 ./scripts/session-down.sh                # stop Godot and OTP, wipe, check ports
 ```
 

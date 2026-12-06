@@ -5,9 +5,9 @@ alwaysApply: true
 
 # Lab test sessions
 
-Until the owner says otherwise, do not preserve run-to-run lab state. The procedure is in `lab/README.md` under "Test sessions — start clean, then wipe".
+A blank test still starts clean and ends wiped. The procedure is in `lab/README.md` under "Test sessions — start clean, then wipe". A named lab checkpoint is the harness copy that continues one circle (`./scripts/session-save.sh`, `./scripts/session-load.sh`, [ADR 0015](docs/decisions/0015-lab-checkpoint-and-capability-objects.md)). Do not treat a checkpoint as a second ledger, and do not commit `lab/saves/`.
 
-Before each test: `./scripts/session-up.sh` (add `--godot` to open the veneer for a person to click). That wipes `lab/data/`, starts IPFS and IOTA, publishes a new Identity package, and leaves OTP running in the background. A previous Circle of Trust, chain id, checkpoint, or identity package id is not something to keep.
+Before a blank test: `./scripts/session-up.sh` (add `--godot` to open the veneer for a person to click). That wipes `lab/data/`, starts IPFS and IOTA, publishes a new Identity package, and leaves OTP running in the background. A previous Circle of Trust, chain id, or identity package id is not something a blank test keeps.
 
 The scripted Helen → Alice console beat is `./scripts/godot-scenario.sh helen-alice` after that `session-up`, with port 24567 free. Do not pass `--godot` on the same run. Other beats are further JSON files in `godot/scenarios/`. The steps are in the always-on Godot AI rule.
 
