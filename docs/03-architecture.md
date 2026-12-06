@@ -70,7 +70,7 @@ Record choices under `docs/decisions/` before coding:
 - [x] User cryptographic identity → **external FIPS 202 seed; HKDF/ML-DSA-87; pubkey as principal truth; `{pubkey, username}` as IPFS data + `did:iota`; bootstrap cap gates access** ([ADR 0008](decisions/0008-user-crypto-identity.md) accepted; stages 1–4 in lab; signatures/vault later)
 - [x] Shared commit for data and information; Wendy-link objects; read/write entries; pinned end commit → [ADR 0011](decisions/0011-wendy-link-objects.md)
 - [ ] Exact OTP process layout (index vs GenServer after 0007 D)
-- [ ] Bootstrap capability wire format when grants move on-ledger. A grant from one user to another is a CONCRETE object, and data holder lists fold into it. [ADR 0014](decisions/0014-type-citation-and-foundation.md) records the citation that object will carry, and the foundation the walk ends at. The foundation, the citation field, the data-type block, and the grant object are not built. ADR 0005 and ADR 0007 stay in force until the grant record exists.
+- [ ] Bootstrap capability wire format when grants move on-ledger. A grant from one user to another is a CONCRETE object, and data holder lists fold into it. [ADR 0014](decisions/0014-type-citation-and-foundation.md) records the citation that object will carry. The foundation and the optional citation field are in the lab. The data-type block and the grant object are not built. ADR 0005 and ADR 0007 stay in force until the grant record exists.
 - [ ] Typed Identity client from BEAM (harness CLI/PTB remains until this pays rent)
 
 ## Programme map vs this prototype

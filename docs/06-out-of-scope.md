@@ -20,7 +20,7 @@ Documented as programme paper in [07-programme-map.md](07-programme-map.md) / [0
 - Real FIPS 202 / HKDF / ML-DSA / ML-KEM / AES-GCM / TSS / MPC validator key ceremonies as **production** custody (lab **stand-in** of user seed + ML-DSA-87 is [ADR 0008](decisions/0008-user-crypto-identity.md); seL4 vault remains later)
 - Shared task object / node journal / settler economics and partition anti-overspend protocol
 - Dongles / physical banks as shipping accessories
-- Maths standards / full 4D ontological model as a shipping requirement of this slice. Users make ontologies. Genesis can mint the shipped HQDM file. [ADR 0014](decisions/0014-type-citation-and-foundation.md) records a foundation, a `describes` citation on content blobs, D1–D5 as individuals, and grant objects. None of that is part of this slice. The checker is not frozen to one ontology file
+- Maths standards / full 4D ontological model as a shipping requirement of this slice. Users make ontologies. Genesis mints the shipped foundation, then the shipped HQDM file. A content blob may carry a `describes` citation. [ADR 0014](decisions/0014-type-citation-and-foundation.md) still leaves D1–D5 as individuals, the data-type block, and grant objects unbuilt. The checker is not frozen to one ontology file
 - Full Boss-Based Access Control, guards, revocation graphs, complete pseudonym systems
 - Matrix as communications fabric
 - Formal UK TOP SECRET (or allied) accreditation of this repository’s code

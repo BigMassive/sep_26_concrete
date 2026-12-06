@@ -172,6 +172,19 @@ defmodule ConcreteRuntime.HqdmTest do
       assert rec.cid == activity["cid"]
       assert rec.payload["hqdm"] == "activity"
 
+      assert {:ok, %{did: foundation_did}} =
+               ConcreteRuntime.Foundation.publish(helen.id, "g")
+
+      assert :ok =
+               ConcreteRuntime.Foundation.cite_class_of_class(helen.id, foundation_did, did)
+
+      foundation = ConcreteRuntime.DataObjects.record(foundation_did)
+      citation = ConcreteRuntime.Foundation.class_of_class_citation(foundation.payload)
+      class = Enum.find(graph.payload["names"], &(&1["local"] == "class_of_class"))
+      class_rec = ConcreteRuntime.DataObjects.record(class["did"])
+      assert citation == %{"did" => class["did"], "cid" => class_rec.cid}
+      assert citation["did"] != did
+
       named = Enum.find(rec.payload["triples"], &(&1["p"] == "rdfs:subClassOf"))
       assert String.starts_with?(named["s"], "did:iota:")
       assert named["p"] == "rdfs:subClassOf"

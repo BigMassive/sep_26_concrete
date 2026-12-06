@@ -7,6 +7,7 @@ Triage every concept before it grows scaffolding. Narrative outline: [07-program
 | **slice** | Required for the vertical slice in this prototype |
 | **stub** | Interface or minimal placeholder only |
 | **paper** | Document / link to site; do not implement yet |
+| **lab** | In this prototype, outside the frozen slice |
 
 Slice acceptance criteria are **frozen** ([04-vertical-slice.md](04-vertical-slice.md)). Further work is **Phase 2** promotion (see [roadmap.md](roadmap.md)).
 
@@ -93,7 +94,7 @@ Slice acceptance criteria are **frozen** ([04-vertical-slice.md](04-vertical-sli
 |---------|--------|--------|---------|
 | Cap = data/information boss → user | paper | Authority as transferable info/data. The next grant object on the chain carries an ontological reference into the starting HQDM set | Info objects |
 | User-made ontologies | paper | Resource names are DIDs on a CoT, minted independently so circles do not clash. Statements sit in information or data blocks. Users join an open top-level ontology to closed sub-components by shared DIDs. An uninitialized node ships HQDM as the starting content; genesis mints its DIDs. A link names the set of blocks, each a citation of the commit current when the link was written. A later link may name a newer HQDM or the published IES top and core. An existing link keeps its set | Ontologies, caps |
-| Foundation and describes citation | paper | Each content blob may cite the type of its bytes with `{DID, commit CID}`. The walk ends at a shipped foundation: `Byte`, sequence, `DataType`, and the meaning of a citation. Minted before HQDM. Recorded in [ADR 0014](decisions/0014-type-citation-and-foundation.md). Not built | Commits, ontologies |
+| Foundation and describes citation | **lab** | Genesis mints `ontology/foundation/foundation.ttl` before HQDM. The first commit stands on its own. A later commit cites HQDM `class_of_class`. A content blob may carry `{DID, commit CID}` beside `kind`. D1–D5, workspaces, and the HQDM graph omit it. Data types and grant objects stay later. [ADR 0014](decisions/0014-type-citation-and-foundation.md) | Commits, ontologies |
 | D1–D5 as individuals | paper | Running tables stay until a following activity. Then a person holds one public-key sign, names are separate signs, and D1–D5 are sets of membership, node, name, credential, and discovery root | D1–D5 |
 | History cut-off capability | paper | Later, a grant may limit one principal to a named object's commit chain from the live head down to and including a given commit CID. Ancestors of that CID stay outside the grant. The CID is on that object's parent chain. This slice has no such grant: current access on the name covers every ancestor. | Caps, commits |
 | Self-imposed restrictions (attenuation) | paper | Holder narrows own authority | Caps |

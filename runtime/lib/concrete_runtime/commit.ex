@@ -5,6 +5,11 @@ defmodule ConcreteRuntime.Commit do
   A tree in this slice has one branch, the blob. Data commits omit
   `read_tree` and `write_tree`. `parent_cid` is the previous commit, stored
   as a string in the JSON blob.
+
+  A content blob may carry one `describes` citation beside `kind`. The
+  value is `%{"did" => did, "cid" => cid}`. It sits outside the payload and
+  outside the text. A blob with no citation stays valid, and a new commit
+  may omit the field.
   """
 
   def write(ipfs, opts) when is_list(opts) do
@@ -80,13 +85,33 @@ defmodule ConcreteRuntime.Commit do
 
   def distance(_ipfs, _head, _pinned), do: {:ok, 4}
 
-  def data_content(payload) when is_map(payload) do
+  def data_content(payload, opts \\ []) when is_map(payload) and is_list(opts) do
     %{"type" => "ConcreteContentBlob", "kind" => "data", "payload" => payload}
+    |> put_describes(Keyword.get(opts, :describes))
   end
 
-  def info_content(text) when is_binary(text) do
+  def info_content(text, opts \\ []) when is_binary(text) and is_list(opts) do
     %{"type" => "ConcreteContentBlob", "kind" => "info", "text" => text}
+    |> put_describes(Keyword.get(opts, :describes))
   end
+
+  @doc """
+  The `{DID, commit CID}` pair a content blob or a foundation triple cites.
+  """
+  def citation(%{"did" => did, "cid" => cid}) when is_binary(did) and is_binary(cid),
+    do: citation(did, cid)
+
+  def citation(%{did: did, cid: cid}) when is_binary(did) and is_binary(cid),
+    do: citation(did, cid)
+
+  def citation(did, cid) when is_binary(did) and is_binary(cid) and did != "" and cid != "",
+    do: %{"did" => did, "cid" => cid}
+
+  @doc """
+  The citation beside `kind`, or nil when the blob does not carry one.
+  """
+  def describes(%{"describes" => value}), do: describes_value(value)
+  def describes(_), do: nil
 
   def title_from_text(text) when is_binary(text) do
     text
@@ -163,6 +188,16 @@ defmodule ConcreteRuntime.Commit do
 
   defp put_tree_field(commit, _key, nil), do: commit
   defp put_tree_field(commit, key, cid), do: Map.put(commit, key, cid)
+
+  defp put_describes(blob, nil), do: blob
+  defp put_describes(blob, value), do: Map.put(blob, "describes", citation(value))
+
+  defp describes_value(%{"did" => did, "cid" => cid})
+       when is_binary(did) and is_binary(cid) and did != "" and cid != "" do
+    %{"did" => did, "cid" => cid}
+  end
+
+  defp describes_value(_), do: nil
 
   defp links_blob(entries) do
     %{

@@ -74,7 +74,7 @@ The node ships `ontology/hqdm/hqdm-0.0.1-alpha.ttl`. Founding a circle writes th
 
 `./scripts/session-up.sh` exports `HQDM_MINT=block`, so the usual wipe-and-test writes one data object and keeps the `hqdm:` names. `./scripts/session-up.sh --hqdm-full` exports `full`. `./scripts/godot-scenario.sh` stops when `lab/run/hqdm-mint` says `full`, because that mint does not finish inside the scenario timeout. Helen–Alice stays on the block mint.
 
-[ADR 0014](decisions/0014-type-citation-and-foundation.md) records a foundation minted before this file, and an optional `describes` citation on each content blob. That mint and that field are not in this lab yet.
+Genesis mints `ontology/foundation/foundation.ttl` before this file, on both `HQDM_MINT=full` and `HQDM_MINT=block`. The first foundation commit stands on its own. A Wendy-link leaf `foundation` hangs it from G, and the chain index records `foundation_did`. After HQDM is minted, a later foundation commit cites `class_of_class`: the class's own commit on a full mint, and this graph's commit on a block mint. A content blob may carry one `describes` citation beside `kind`. D1–D5, workspaces, and this graph omit it. ([ADR 0014](decisions/0014-type-citation-and-foundation.md))
 
 ## Still open (not this promotion)
 

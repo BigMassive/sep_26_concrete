@@ -119,7 +119,8 @@ defmodule ConcreteRuntime.Hqdm do
     |> rewrite_triples(by_name)
   end
 
-  defp move_heads(by_name) do
+  @doc false
+  def move_heads(by_name) when is_map(by_name) do
     mod = identity()
     records = Map.values(by_name)
     iota = Enum.filter(records, &String.starts_with?(&1.did, "did:iota:"))

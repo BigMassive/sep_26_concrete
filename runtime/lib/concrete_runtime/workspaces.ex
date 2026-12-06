@@ -671,7 +671,10 @@ defmodule ConcreteRuntime.Workspaces do
          {:ok, w2} <- seed_workspace(helen, "w2", "Write information", w2_layout()),
          :ok <- relate_ok(helen.id, g.did, w1.title_did, false),
          :ok <- relate_ok(helen.id, g.did, w2.title_did, false),
+         {:ok, foundation} <- ConcreteRuntime.Foundation.publish(helen.id, g.did),
          {:ok, hqdm} <- ConcreteRuntime.Hqdm.publish(helen.id, g.did),
+         :ok <-
+           ConcreteRuntime.Foundation.cite_class_of_class(helen.id, foundation.did, hqdm.did),
          :ok <- grant_helen_caps(helen.id, w1, w2),
          {:ok, _} <- ConcreteRuntime.IdentityProcess.ensure_started(),
          {:ok, _} <-
@@ -683,7 +686,8 @@ defmodule ConcreteRuntime.Workspaces do
            "d3_did" => d3.did,
            "d4_did" => d4.did,
            "d5" => %{helen.id => d5.did},
-           "hqdm_did" => hqdm.did
+           "hqdm_did" => hqdm.did,
+           "foundation_did" => foundation.did
          },
          :ok <- ConcreteRuntime.CotRoot.commit(g.identity_object_id || g.did),
          :ok <- ConcreteRuntime.Bootstrap.finish_genesis(cot) do
