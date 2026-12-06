@@ -6,10 +6,11 @@ defmodule ConcreteRuntime.Commit do
   `read_tree` and `write_tree`. `parent_cid` is the previous commit, stored
   as a string in the JSON blob.
 
-  A content blob may carry one `describes` citation beside `kind`. The
-  value is `%{"did" => did, "cid" => cid}`. It sits outside the payload and
-  outside the text. A blob with no citation stays valid, and a new commit
-  may omit the field.
+  Data and information share one content blob: bytes, and a `describes`
+  citation that says how to interpret them (ADR 0011). The foundation's
+  first commit is the one new blob with no citation. A commit written
+  before the field existed stays readable. This slice still writes a
+  payload map or a text string. That is storage.
   """
 
   def write(ipfs, opts) when is_list(opts) do

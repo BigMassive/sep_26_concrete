@@ -68,8 +68,9 @@ defmodule ConcreteRuntime.Directories do
   def person_for_key(public_key) when is_binary(public_key) do
     Enum.find_value(ConcreteRuntime.DataObjects.all_dids(), fn did ->
       case ConcreteRuntime.DataObjects.record(did) do
-        %{payload: %{"class" => "PublicKey", "public_key" => ^public_key, "person" => person}} ->
-          person
+        %{payload: %{"class" => "PublicKey", "public_key" => ^public_key, "person" => person}} =
+            rec ->
+          if cited_class?(rec, "PublicKey"), do: person, else: nil
 
         _ ->
           nil
@@ -226,7 +227,9 @@ defmodule ConcreteRuntime.Directories do
 
   defp key_of(_records, nil), do: nil
 
-  defp key_of(_records, %{payload: %{"class" => "PublicKey", "public_key" => key}}), do: key
+  defp key_of(_records, %{payload: %{"class" => "PublicKey", "public_key" => key}} = rec) do
+    if cited_class?(rec, "PublicKey"), do: key, else: nil
+  end
 
   defp key_of(records, %{payload: %{"class" => "Membership", "person" => person}}) do
     key_of(records, find(records, person))
@@ -242,6 +245,13 @@ defmodule ConcreteRuntime.Directories do
 
   defp key_of(_records, %{payload: %{"public_key" => key}}) when is_binary(key), do: key
   defp key_of(_, _), do: nil
+
+  defp cited_class?(rec, class) do
+    case ConcreteRuntime.DataObjects.commit_describes(rec) do
+      nil -> true
+      citation -> ConcreteRuntime.DataTypes.defines_citation?(citation, class)
+    end
+  end
 
   defp key_of_person(records, person_did) do
     Enum.find_value(records, fn rec ->

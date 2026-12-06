@@ -152,6 +152,7 @@ defmodule ConcreteRuntime.FoundationTest do
       assert any.holder == genesis.principal.id
       assert Enum.any?(any.meaning, &(&1["did"] == cot["foundation_did"]))
       assert Enum.any?(any.meaning, &(&1["did"] == cot["hqdm_did"]))
+      assert Enum.any?(any.meaning, &(&1["did"] == cot["data_types_did"]))
 
       for did <- [cot["foundation_did"], cot["hqdm_did"], any.did] do
         rec = ConcreteRuntime.DataObjects.record(did)
@@ -167,6 +168,68 @@ defmodule ConcreteRuntime.FoundationTest do
         {:ok, loaded} = ConcreteRuntime.Commit.load(ipfs, rec.cid)
         assert ConcreteRuntime.Commit.describes(loaded.content) == nil
       end
+
+      types = ConcreteRuntime.DataObjects.record(cot["data_types_did"])
+      assert ConcreteRuntime.DataTypes.defines?(types.payload, "Person")
+
+      pattern =
+        Enum.find(types.payload["triples"], fn triple ->
+          triple["s"] == "data:PublicKey" and triple["p"] == "rdf:type" and is_map(triple["o"])
+        end)
+
+      assert pattern["o"] == %{"did" => hqdm.did, "cid" => hqdm.cid}
+
+      person =
+        Enum.find(ConcreteRuntime.DataObjects.records(), &(&1.payload["class"] == "Person"))
+
+      {:ok, person_commit} = ConcreteRuntime.Commit.load(ipfs, person.cid)
+
+      assert ConcreteRuntime.Commit.describes(person_commit.content) == %{
+               "did" => types.did,
+               "cid" => types.cid
+             }
+
+      assert {:ok, updated} =
+               ConcreteRuntime.DataObjects.update(
+                 genesis.principal.id,
+                 person.did,
+                 Map.put(person.payload, "note", "kept"),
+                 person.links
+               )
+
+      {:ok, kept} = ConcreteRuntime.Commit.load(ipfs, updated.cid)
+
+      assert ConcreteRuntime.Commit.describes(kept.content) == %{
+               "did" => types.did,
+               "cid" => types.cid
+             }
+
+      assert kept.content["payload"]["note"] == "kept"
+      assert ConcreteRuntime.Directories.person_for_key(genesis.principal.id) == person.did
+
+      assert {:ok, _} =
+               ConcreteRuntime.DataObjects.create(
+                 genesis.principal.id,
+                 "PublicKey",
+                 %{
+                   "kind" => "individual",
+                   "class" => "PublicKey",
+                   "public_key" => genesis.principal.id,
+                   "person" => "did:not-a-person"
+                 },
+                 [],
+                 describes: %{"did" => hqdm.did, "cid" => hqdm.cid}
+               )
+
+      assert ConcreteRuntime.Directories.person_for_key(genesis.principal.id) == person.did
+
+      cap = ConcreteRuntime.DataObjects.record(any.did)
+      {:ok, cap_commit} = ConcreteRuntime.Commit.load(ipfs, cap.cid)
+
+      assert ConcreteRuntime.Commit.describes(cap_commit.content) == %{
+               "did" => types.did,
+               "cid" => types.cid
+             }
     end
   end
 

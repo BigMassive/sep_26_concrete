@@ -314,6 +314,7 @@ defmodule ConcreteRuntime.ChainIndex do
       controller_cap_id: node.controller_cap_id,
       cid: node.head,
       payload: loaded.content["payload"] || %{},
+      describes: ConcreteRuntime.Commit.describes(loaded.content),
       entries: loaded.links,
       links: ConcreteRuntime.Commit.project_links(loaded.links, node.did),
       read_holders: holders.read,

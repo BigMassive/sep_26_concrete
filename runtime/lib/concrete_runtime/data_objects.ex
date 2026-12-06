@@ -1,8 +1,10 @@
 defmodule ConcreteRuntime.DataObjects do
   @moduledoc """
-  Named **data**. The ContentHead is a `ConcreteCommit` with a content tree,
-  a links tree, and a parent (ADR 0011). There is no read tree and no write
-  tree. Payload access stays `read_holders` / `write_holders` on this index.
+  Named **data**. The ContentHead is a `ConcreteCommit` with the same content
+  blob as information: bytes, and a `describes` citation (ADR 0011). The
+  foundation's first commit is the one new blob with no citation.
+  There is no read tree and no write tree. Access is a capability. This slice
+  still checks `read_holders` / `write_holders` on this index.
 
   Updating the payload writes a new commit whose parent is the previous
   head. A Wendy-link is not that write: `append_wendy/3` needs `write-info`
@@ -47,7 +49,7 @@ defmodule ConcreteRuntime.DataObjects do
     with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "mutate"),
          rec when not is_nil(rec) <- record(did),
          :ok <- require_ipfs(),
-         {:ok, draft} <- rewrite_draft(rec, payload) do
+         {:ok, draft} <- rewrite_draft(rec, payload, :keep) do
       {:ok, draft}
     else
       nil -> {:error, :not_found}
@@ -61,7 +63,8 @@ defmodule ConcreteRuntime.DataObjects do
     with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "mutate"),
          rec when not is_nil(rec) <- record(did),
          :ok <- require_ipfs(),
-         {:ok, draft} <- rewrite_draft(rec, payload, Keyword.get(opts, :describes)),
+         {:ok, draft} <-
+           rewrite_draft(rec, payload, Keyword.get(opts, :describes, :keep)),
          {:ok, named} <- sync_head(draft),
          :ok <- store_staged(named) do
       {:ok, public(named)}
@@ -197,6 +200,26 @@ defmodule ConcreteRuntime.DataObjects do
     case ConcreteRuntime.ServerCall.call(__MODULE__, :usernames) do
       names when is_list(names) -> names
       _ -> []
+    end
+  end
+
+  @doc """
+  The `describes` citation on the commit `rec` names, or nil when that blob
+  carries none. The commit is the record. A field cached on `rec` is used
+  only when the blob cannot be read.
+  """
+  def commit_describes(rec) when is_map(rec) do
+    cid = Map.get(rec, :cid) || Map.get(rec, "cid")
+
+    cond do
+      is_binary(cid) and cid != "" ->
+        case ConcreteRuntime.Commit.load(ipfs(), cid) do
+          {:ok, %{content: content}} -> ConcreteRuntime.Commit.describes(content)
+          _ -> cached_describes(rec)
+        end
+
+      true ->
+        cached_describes(rec)
     end
   end
 
@@ -534,24 +557,27 @@ defmodule ConcreteRuntime.DataObjects do
       write_holders: write_holders
     }
 
+    blob = content_blob(payload, describes)
+
     with {:ok, cid} <-
            ConcreteRuntime.Commit.write(ipfs(),
-             content: content_blob(payload, describes),
+             content: blob,
              links: [],
              parent: nil
            ) do
-      {:ok, Map.put(rec0, :cid, cid)}
+      {:ok, Map.merge(rec0, %{cid: cid, describes: ConcreteRuntime.Commit.describes(blob)})}
     end
   end
 
-  defp rewrite_draft(rec, payload, describes \\ nil) do
+  defp rewrite_draft(rec, payload, describes) do
     payload = stringify_keys(payload)
+    describes = resolve_describes(rec, describes)
 
     with {:ok, cid} <-
            ConcreteRuntime.Commit.advance(ipfs(), rec.cid,
              content: content_blob(payload, describes)
            ) do
-      {:ok, %{rec | cid: cid, payload: payload}}
+      {:ok, %{rec | cid: cid, payload: payload, describes: describes}}
     end
   end
 
@@ -562,15 +588,19 @@ defmodule ConcreteRuntime.DataObjects do
 
   defp rewrite(rec, payload) do
     payload = stringify_keys(payload)
+    describes = resolve_describes(rec, :keep)
 
     with {:ok, cid} <-
            ConcreteRuntime.Commit.advance(ipfs(), rec.cid,
-             content: ConcreteRuntime.Commit.data_content(payload)
+             content: content_blob(payload, describes)
            ),
-         {:ok, named} <- sync_head(%{rec | cid: cid, payload: payload}) do
+         {:ok, named} <- sync_head(%{rec | cid: cid, payload: payload, describes: describes}) do
       {:ok, named}
     end
   end
+
+  defp resolve_describes(rec, :keep), do: commit_describes(rec)
+  defp resolve_describes(_rec, describes), do: describes
 
   defp advance_links(rec, entries) do
     with {:ok, staged} <- stage_links(rec, entries),
@@ -663,6 +693,7 @@ defmodule ConcreteRuntime.DataObjects do
        |> Map.put(:cid, cid)
        |> Map.put(:cid_source, source)
        |> Map.put(:payload, payload)
+       |> Map.put(:describes, ConcreteRuntime.Commit.describes(loaded.content))
        |> Map.put(:links, ConcreteRuntime.Commit.project_links(loaded.links, rec.did))}
     end
   end
@@ -788,8 +819,20 @@ defmodule ConcreteRuntime.DataObjects do
       read_holders: rec.read_holders,
       write_holders: Map.get(rec, :write_holders, :bootstrap),
       identity_object_id: Map.get(rec, :identity_object_id),
-      controller_cap_id: Map.get(rec, :controller_cap_id)
+      controller_cap_id: Map.get(rec, :controller_cap_id),
+      describes: cached_describes(rec)
     }
+  end
+
+  defp cached_describes(rec) do
+    case Map.get(rec, :describes) || Map.get(rec, "describes") do
+      %{"did" => did, "cid" => cid} = citation
+      when is_binary(did) and did != "" and is_binary(cid) and cid != "" ->
+        citation
+
+      _ ->
+        nil
+    end
   end
 
   defp encode_links(nil), do: []

@@ -4,7 +4,8 @@ defmodule ConcreteRuntime.Foundation do
 
   The first commit is `ontology/foundation/foundation.ttl`: `Byte` and its
   256 members, sequence and position, `DataType`, and the meaning of a
-  citation. `rdf:` and `rdfs:` stay IRIs. That commit does not name HQDM.
+  citation. `rdf:` and `rdfs:` stay IRIs. That commit does not name HQDM,
+  and it carries no `describes`. It is the one new blob with no citation.
   A Wendy-link leaf `foundation` is how the circle recognizes the object.
   The circle index records it as `foundation_did`.
 

@@ -3,15 +3,24 @@ defmodule ConcreteRuntime.Capabilities do
   Capability objects on the chain (ADR 0015).
 
   A capability is a data object. Its payload names the holder, the verb, and
-  the resource. `meaning` is a set of citations into the foundation and HQDM
-  commits current when the capability was written. G is related to each one
-  so a restart that walks from G finds them.
+  the resource. `meaning` is a set of citations: the data-type commit that
+  defines `Capability`, and the foundation and HQDM commits that block named.
+  G is related to each capability so a restart that walks from G finds them.
+  The check still matches holder, verb, and resource.
 
-  `describes` stays off the blob until the data-type block names this object.
+  `describes` is written once the data-type block names this object. It sits
+  on the commit, beside `kind`.
   """
 
   def any_minted? do
     objects() != []
+  end
+
+  def projection(rec) when is_map(rec) do
+    case object_view(rec) do
+      [view] -> view
+      _ -> nil
+    end
   end
 
   def objects do

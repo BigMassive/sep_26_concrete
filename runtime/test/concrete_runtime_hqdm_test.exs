@@ -189,6 +189,22 @@ defmodule ConcreteRuntime.HqdmTest do
       assert String.starts_with?(named["s"], "did:iota:")
       assert named["p"] == "rdfs:subClassOf"
       assert String.starts_with?(named["o"], "did:iota:")
+
+      assert {:ok, %{did: types_did}} =
+               ConcreteRuntime.DataTypes.publish(helen.id, "g", foundation_did, did)
+
+      types = ConcreteRuntime.DataObjects.record(types_did)
+      pattern_name = Enum.find(graph.payload["names"], &(&1["local"] == "pattern"))
+      pattern_rec = ConcreteRuntime.DataObjects.record(pattern_name["did"])
+
+      pattern =
+        Enum.find(types.payload["triples"], fn triple ->
+          triple["s"] == "data:PublicKey" and triple["p"] == "rdf:type" and is_map(triple["o"])
+        end)
+
+      assert pattern["o"] == %{"did" => pattern_name["did"], "cid" => pattern_rec.cid}
+      assert pattern["o"]["did"] != did
+      assert ConcreteRuntime.DataTypes.defines?(types.payload, "Capability")
     end
   end
 end

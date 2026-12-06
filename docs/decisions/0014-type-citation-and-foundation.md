@@ -6,17 +6,17 @@
 
 ## Context
 
-A data commit and an information commit share one content blob. Data carries a payload map. Information carries text. A reader can see `kind` before it understands the bytes inside. Nothing in the blob says what those bytes mean, or which description was current when they were written.
+A data commit and an information commit share one content blob of bytes ([ADR 0011](0011-wendy-link-objects.md)). Text is one way to interpret those bytes. Nothing in the bytes themselves says which description was current when they were written.
 
 The circle now mints HQDM at genesis. Types for a person, a display name, a public key, a PIN, a node, a membership, and a discovery root are a further block that cites HQDM. A grant, when that activity is built, needs the same kind of pointer. If each of those objects pointed at a type by DID alone, a later edit of the type would change what an old commit claimed to be.
 
-The word for `{DID, commit CID}` in this record is **citation**. Pin remains the IPFS word for keeping a block. A Wendy-link end is the same pair. This ADR names that end a citation. It does not rewrite ADR 0011.
+The word for `{DID, commit CID}` in this record is **citation**. Pin remains the IPFS word for keeping a block. A Wendy-link end is the same pair. This ADR names that end a citation. The one content blob is ADR 0011.
 
 The walk has to stop. A type commit can cite another type. `DisplayName` cites sequence and `Byte`. Something the node can read without a DID has to sit under `Byte`.
 
 ## Decision
 
-1. **A content blob may carry one `describes` citation.** The value is `{DID, commit CID}`, beside `kind`. It names the shared type of those bytes at the commit current when they were written. A later edit of the type does not retarget an old blob. A blob with no citation stays valid. The field sits outside the payload and outside the text, so a reader can find it before understanding the inner bytes.
+1. **A content blob carries one `describes` citation.** The value is `{DID, commit CID}`. It names how to interpret those bytes at the commit current when they were written. A later edit of the type does not retarget an old blob. The field sits on the blob beside the bytes, so a reader can find the interpretation before treating the bytes as a particular encoding. The foundation’s first commit is the exception, and decision 2 says why. A commit written before the field existed stays readable. Omitting the citation on any other new blob leaves the bytes meaningful only to code that already expects their shape.
 2. **The walk ends at one shipped foundation.** The node binary already opens a commit, reads the blob, and parses the small triple encoding. `rdf:` and `rdfs:` stay IRIs and are not minted per circle. The foundation is the first object genesis mints. The program recognizes it by the shipped bytes and by a leaf from G. Its first commit has no citation. A later commit may cite itself. A reader who reaches that DID stops.
 3. **The foundation is small.** `Byte` and its 256 members. Sequence and position, so a sign can be bytes in an order. `DataType`, a class of class. The meaning of a citation. The foundation DID is minted first, with those triples that stand on their own. HQDM is minted next, from its own file. A later commit of the foundation then cites the minted HQDM `class_of_class`. The vendored HQDM file is not edited. Recognition of the foundation does not depend on that later citation.
 4. **Further types are a later block.** `Person`, `DisplayName`, `PublicKey`, `Pin`, `EndorsementKey`, `Node`, `Membership`, and `DiscoveryRoot` are members of `DataType`. Sign types cite HQDM `pattern`. Relationship types cite `kind_of_relationship_with_signature`. An encoding, such as a JSON payload or a triple list, is a pattern of how signs are arranged in a commit. It is not itself a member of `DataType`. `Pin` here is the console secret.
@@ -25,8 +25,8 @@ The walk has to stop. A type commit can cite another type. `DisplayName` cites s
 
 ## Consequences
 
-- The build order after this record is: ship and mint the foundation before HQDM; add the optional citation on new blobs; mint the data-type block and reshape D1–D5; then grant objects. Each of those is its own activity. This ADR does none of them.
-- Existing commits stay readable with no citation.
+- The build order after this record is: ship and mint the foundation before HQDM; put `describes` on new blobs other than the foundation’s first commit; mint the data-type block and reshape D1–D5; then grant objects. Each of those is its own activity. This ADR does none of them.
+- A commit written before `describes` existed stays readable. The foundation’s first commit is the one new blob that carries no citation.
 - A citation and an IPFS pin are different acts. Citing a type does not tell IPFS to keep a block.
 - The checker is still not frozen to one ontology file. A later citation may name a newer HQDM, or the published IES top and core. An existing citation keeps the commit it named.
 - [ADR 0015](0015-lab-checkpoint-and-capability-objects.md) replaces the build order in these consequences. The citation and the foundation stand. The order is a lab checkpoint, then capability objects, then the data-type block and the D1–D5 reshape together.

@@ -2,6 +2,7 @@
 
 - Status: **accepted**
 - Date: 2026-12-04
+- Revised: 2026-12-06. Data and information share one content blob. The bytes are the same kind of thing. A citation says how to interpret them. Access is the difference.
 - Supersedes in part: [ADR 0008](0008-user-crypto-identity.md) decision 4 (the `author_principal_id` sentence on commit bytes) and decision 5 (the ban on a commit graph for data). The rest of ADR 0008 stands. Directory records remain capability-gated data. They gain a commit history and a links tree. They do not gain an information read tree or write tree.
 - Relates: [ADR 0007](0007-iota-did-head-authority.md) (ContentHead is the name → head; OTP does not win a conflict with the chain), [11](../11-helen-alice-cot-beats.md) (Helen / Alice beats), [02](../02-vocabulary.md)
 
@@ -23,13 +24,19 @@ Data and information use one commit type, `ConcreteCommit`. It has a content tre
 
 A tree is a `ConcreteGitTree`. `branches` is a list of CIDs. This slice puts one branch on each tree, and that branch is one blob. A second branch is a later decision. The commit’s named slots are what give the branch a meaning, so the commit shape does not have to change to add a slot later.
 
-The content blob is only the payload for data, and only the text for information. A payload or text change writes a new content blob, a new content tree, and a new commit whose parent is the previous commit. The other tree CIDs are copied. A link change writes a new links blob, a new links tree, and a new commit whose parent is the previous commit. The content tree CID is copied, and so are the read and write tree CIDs when the object is information. The ContentHead then moves to that new commit.
+Data and information share one content blob. It holds bytes and one `describes` citation, `{DID, commit CID}`, naming the ontological description that says how to interpret those bytes. Text is one interpretation. A structured payload is another. Without that citation the bytes have no interpretation except what some program already expects.
+
+The foundation’s first commit is the exception. The walk stops there. The node recognizes those bytes by the shipped file and by the leaf whose text is `foundation`, so that commit carries no citation. A commit written before the field existed stays readable. No other new blob omits it.
+
+A change to the bytes writes a new content blob, a new content tree, and a new commit whose parent is the previous commit. The other tree CIDs are copied. A link change writes a new links blob, a new links tree, and a new commit whose parent is the previous commit. The content tree CID is copied, and so are the read and write tree CIDs when the object is information. The ContentHead then moves to that new commit.
+
+This slice's writer still stores some bytes as a payload map and some as a text string. That is storage. It is not the difference between data and information.
 
 `parent_cid` is a string in the JSON blob, as info commits already stored it. `ipfs add` of that JSON does not pull the parent by itself. OTP walks the string. Fetching the head does not fetch the history.
 
 ### Versioned data
 
-A data DID’s ContentHead is that commit. A reader who passes the current access check on the name may hydrate the head or any ancestor. The ContentHead stays where it is while they read. Current access covers every ancestor. Data access is still `read_holders` and `write_holders` on the OTP index for the name. Those holders are not copied into the commit. An ancestor does not snapshot an earlier holder list.
+A data DID’s ContentHead is that commit. A reader who passes the current access check on the name may hydrate the head or any ancestor. The ContentHead stays where it is while they read. Current access covers every ancestor. Data access is a capability that covers the name. `read_holders` and `write_holders` on the OTP index are the stand-in this slice still checks. Those holders are not copied into the commit. An ancestor does not snapshot an earlier holder list.
 
 To make an old payload current, write a new commit whose content tree is the old one and whose parent is the current head, then move the ContentHead. The later payload stays an ancestor. Pointing the head directly at the old commit would drop the later commits off the name.
 
@@ -62,21 +69,21 @@ A Wendy-link is an information object `W`. An entry in a links blob is:
 
 `cid` is that name’s ContentHead commit at the moment the link is written. It is the commit, not the content blob. A later advance of the end does not change the stored CID. The same entry is stored in `W`’s links tree (the foreground) and on each end (the background). If the head cannot be read, the link fails closed.
 
-A relationship has two ends and, for the links this beat mints, empty text. A leaf has one end and text. The leaf is the former label: `d1`, `d2`, `d3`, `d4`, `d5`, `workspace`, `G`, `workspace-title-w1`, `workspace-title-w2`, and the first line W2 used to copy into its label. `G` still contains `Circle of Trust`. The leaf contains `G`.
+A relationship has two ends and, for the links this beat mints, empty bytes. A leaf has one end. Its bytes are the former label: `d1`, `d2`, `d3`, `d4`, `d5`, `workspace`, `G`, `workspace-title-w1`, `workspace-title-w2`, and the first line W2 used to copy into that label. `G` still contains `Circle of Trust`. The leaf contains `G`.
 
-Creating `W` requires `write-info`, a usable vault, and knowledge of each end: a data marker, or an information object on that end’s read or write list. Writing the background entry does not require that end’s payload-write right. There is no separate link permission and no author field. Reading `W` uses its read tree. Changing its text or its foreground entry uses its write tree.
+Creating `W` requires `write-info`, a usable vault, and knowledge of each end: a data marker, or an information object on that end’s read or write list. Writing the background entry does not require that end’s write right. There is no separate link permission and no author field. Reading `W` uses its read tree. Changing its bytes or its foreground entry uses its write tree.
 
 Publish order: write the IPFS commits first, then move the IOTA ContentHeads. If either end cannot take the entry, any head that already moved returns to the commit that was current. The attempt is orphan IPFS, not an ancestor a reader can walk. The error names the refused DID. This is not the user-facing restore, which parents a new commit on the current head so the later bytes stay reachable. Genesis still leaves no half Circle of Trust when Identity or IPFS fails.
 
 This slice is append-only. W2 deselects a link before the commit. An entry has no id to delete.
 
-Temporary, for debugging, and to be revisited with the programmable view: a Wendy-link whose ends include an early data object also has `everyone` on its read tree. Early data is D1–D5, including each D5 minted later, and the workspace data objects. The write tree stays the creating principal. Every D1 member can see the node. The data payload stays behind that data object’s holders. A Wendy-link whose ends are only information does not get the marker. The G leaf, a workspace-title leaf, and a W2 leaf stay on the creator’s read list. Alice is still placed on G itself.
+Temporary, for debugging, and to be revisited with the programmable view: a Wendy-link whose ends include an early data object also has `everyone` on its read tree. Early data is D1–D5, including each D5 minted later, and the workspace data objects. The write tree stays the creating principal. Every D1 member can see the node. The data bytes stay behind the capability on that name. The holder lists are the stand-in this slice still checks. A Wendy-link whose ends are only information does not get the marker. The G leaf, a workspace-title leaf, and a W2 leaf stay on the creator’s read list. Alice is still placed on G itself.
 
 ### Discovery, for now
 
 Until the view is programmable, discovery shows the full mesh: data, information, and Wendy-link objects. A Wendy-link object is information, so it uses the information color. Data uses the other color.
 
-An information title is the first line of that object’s text, trimmed and cut at 48 characters. A data object has a payload, not text, so this rule gives it no title. A leaf’s text is the name of the thing it points at, and the reader infers that along the edge. Unread information is omitted, including a Wendy-link the principal cannot read. Data payloads and D4 bytes stay hidden. The walk starts at the author’s D5.
+While this slice still stores some information bytes as a text string, a title is the first line of that string, trimmed and cut at 48 characters. A data object stored as a payload map has no such line, so this rule gives it no title. A leaf’s bytes are the name of the thing it points at, and the reader infers that along the edge. Unread information is omitted, including a Wendy-link the principal cannot read. Data bytes, including D4, stay behind the capability on that name. The walk starts at the author’s D5.
 
 The drawn edge runs from the Wendy-link node to each end. A leaf has one edge. A relationship has two. Each end has its own pinned commit, so each edge has its own color. OTP counts parent steps from that end’s live ContentHead back to the pinned commit and sends `version_distance`. Zero is the current version and uses the current link color. A positive count is a previous version: shades of one color, darker as the count grows, through four steps and then the darkest shade. A pin four or more steps back, and a pin the walk does not reach, are both reported as `version_distance` 4. Godot does not walk the chain. A selected edge in the W2 chooser keeps the selection color.
 
@@ -90,4 +97,5 @@ D1, D2, D3, D4, and each D5 are found through the Circle of Trust index (`d1_did
 - ADR 0008 decision 5 still keeps directory records as data gated by capability, and still withholds information read and write trees. It no longer withholds a commit parent or a links tree.
 - ADR 0007 is unchanged about which store wins. A refused link rolls the ContentHead back. Restoring an OTP snapshot alone does not.
 - The OTP index may cache tree CIDs and access entries. The head on the chain, and the trees that head points at, are the authority. A cache must not win.
-- Doc 11, the vocabulary, the programme-map Wendy-link bullet, and the concept backlog describe this shape. A later programmable discovery view may replace the title rule, the `everyone` debugging grant, and the history shades.
+- Data and information use one content blob: bytes, and a `describes` citation that says how to interpret them. The foundation’s first commit is the one new blob with no citation. An information commit adds a read tree and a write tree. Data access is a capability. The holder lists on the node remain the stand-in until that check reads the capability. The HQDM graph, D1–D5, workspaces, and leaves still omit the citation. That is unfinished.
+- Doc 11, the vocabulary, the programme-map Wendy-link bullet, and the concept backlog describe this shape. A later programmable discovery view may replace the title rule, the `everyone` debugging grant, and the history shades. The stored payload map and text string are replaced when the writer stores one byte sequence.

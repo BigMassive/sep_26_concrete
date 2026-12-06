@@ -1188,17 +1188,41 @@ defmodule ConcreteRuntime.Workspaces do
   end
 
   defp describe_capabilities(actor_id, types) do
+    block = ConcreteRuntime.DataObjects.record(types.did)
     citation = %{"did" => types.did, "cid" => types.cid}
 
-    Enum.reduce_while(ConcreteRuntime.Bootstrap.capabilities(actor_id), :ok, fn cap, :ok ->
-      # Helen's list is not every capability. Describe every minted object.
-      _ = cap
-      {:cont, :ok}
-    end)
+    meaning =
+      [citation, block && block.payload["foundation"], block && block.payload["hqdm"]]
+      |> Enum.filter(fn
+        %{"did" => did, "cid" => cid} when is_binary(did) and is_binary(cid) -> true
+        _ -> false
+      end)
 
+    with :ok <- write_capability_meaning(actor_id, citation, meaning) do
+      caps =
+        ConcreteRuntime.DataObjects.records()
+        |> Enum.flat_map(fn rec ->
+          case ConcreteRuntime.Capabilities.projection(rec) do
+            nil -> []
+            view -> [view]
+          end
+        end)
+
+      if caps != [] do
+        ConcreteRuntime.Bootstrap.adopt_capabilities(caps)
+      end
+
+      :ok
+    end
+  end
+
+  defp write_capability_meaning(actor_id, citation, meaning) do
     Enum.reduce_while(ConcreteRuntime.DataObjects.records(), :ok, fn rec, :ok ->
       if rec.payload["kind"] == "capability" do
-        payload = Map.put(rec.payload, "class", "Capability")
+        payload =
+          rec.payload
+          |> Map.put("class", "Capability")
+          |> Map.put("meaning", meaning)
 
         case ConcreteRuntime.DataObjects.update(actor_id, rec.did, payload, rec.links,
                describes: citation

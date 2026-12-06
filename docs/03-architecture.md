@@ -8,7 +8,7 @@ Three stores, and they do not all hold the same kind of fact.
 
 **IOTA Identity and IPFS** are the Circle of Trust. A name is a DID. The DID document's ContentHead is the commit CID. The commit is the bytes: content, links, and for information the read tree and the write tree. When the Identity package is configured, OTP does not keep a second copy of those facts. A reader who wants G reads one shared `cot_root` object, then walks Wendy-links. The lab wallet that signs head updates is a harness key. It is not Helen's capability. [ADR 0013](decisions/0013-chain-is-the-copy.md).
 
-**OTP** is this node. It executes: it checks a capability, writes IPFS, submits the transaction, and answers Godot on `:4000`. It also keeps what is the box rather than the circle: the vault (volatile keys, later seL4), power, boot stage, this box's endorsement key, and who is logged in. It still keeps two authority facts that are not on the chain yet: the capability list, and `read_holders` / `write_holders` on data names. Those are the next design, not a cache of the chain.
+**OTP** is this node. It executes: it checks a capability, writes IPFS, submits the transaction, and answers Godot on `:4000`. It also keeps what is the box rather than the circle: the vault (volatile keys, later seL4), power, boot stage, this box's endorsement key, and who is logged in. It still keeps two authority facts off the commit: the capability list, and `read_holders` / `write_holders` on data names. ADR 0011 names data access as a capability. Those holder lists are the stand-in this slice still checks. They are not a cache of a read tree.
 
 **Godot** is the room and the console. It stores no durable head. Pickup of the paper on the desk is inventory ([ADR 0012](decisions/0012-issuance-is-inventory.md)).
 
@@ -70,7 +70,7 @@ Record choices under `docs/decisions/` before coding:
 - [x] User cryptographic identity → **external FIPS 202 seed; HKDF/ML-DSA-87; pubkey as principal truth; `{pubkey, username}` as IPFS data + `did:iota`; bootstrap cap gates access** ([ADR 0008](decisions/0008-user-crypto-identity.md) accepted; stages 1–4 in lab; signatures/vault later)
 - [x] Shared commit for data and information; Wendy-link objects; read/write entries; pinned end commit → [ADR 0011](decisions/0011-wendy-link-objects.md)
 - [ ] Exact OTP process layout (index vs GenServer after 0007 D)
-- [ ] Bootstrap capability wire format when grants move on-ledger. A grant from one user to another is a CONCRETE object, and data holder lists fold into it. [ADR 0014](decisions/0014-type-citation-and-foundation.md) records the citation that object will carry. The foundation and the optional citation field are in the lab. The data-type block and the grant object are not built. ADR 0005 and ADR 0007 stay in force until the grant record exists.
+- [ ] Bootstrap capability wire format when grants move on-ledger. A grant from one user to another is a CONCRETE object, and data holder lists fold into it. [ADR 0014](decisions/0014-type-citation-and-foundation.md) records the citation that object will carry. A content blob carries `describes`. The foundation’s first commit is the one new blob with no citation. ADR 0005 and ADR 0007 stay in force until the grant record exists.
 - [ ] Typed Identity client from BEAM (harness CLI/PTB remains until this pays rent)
 
 ## Programme map vs this prototype
