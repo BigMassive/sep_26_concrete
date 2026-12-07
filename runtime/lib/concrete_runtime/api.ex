@@ -146,7 +146,7 @@ defmodule ConcreteRuntime.API do
   post "/v1/genesis" do
     case ConcreteRuntime.Workspaces.genesis(conn.body_params) do
       {:ok, result} ->
-        send_json(conn, 201, result)
+        send_json(conn, 201, Map.put(result, :nonce, ConcreteRuntime.Session.current().nonce))
 
       {:error, :genesis_replay} ->
         send_json(conn, 409, %{error: "genesis_replay"})
@@ -250,6 +250,26 @@ defmodule ConcreteRuntime.API do
     end
   end
 
+  post "/v1/vault/sign" do
+    actor_id = conn.body_params["principal_id"]
+    id = conn.body_params["id"] || conn.body_params["workspace_id"]
+    nonce = conn.body_params["nonce"]
+
+    cond do
+      not is_binary(actor_id) or not is_binary(id) or not is_binary(nonce) ->
+        send_json(conn, 400, %{error: "principal_id, id, and nonce required"})
+
+      true ->
+        case ConcreteRuntime.Vault.sign(
+               actor_id,
+               ConcreteRuntime.EnactSignature.message(actor_id, id, nonce)
+             ) do
+          {:ok, signature} -> send_json(conn, 200, %{signature: signature, nonce: nonce})
+          {:error, reason} -> send_json(conn, 403, %{error: inspect(reason)})
+        end
+    end
+  end
+
   post "/v1/workspaces/run" do
     actor_id = conn.body_params["principal_id"]
     id = conn.body_params["id"] || conn.body_params["workspace_id"]
@@ -261,6 +281,21 @@ defmodule ConcreteRuntime.API do
 
       id == "w0" ->
         send_json(conn, 400, %{error: "use POST /v1/genesis for W0"})
+
+      require_enact(actor_id, id, conn.body_params) != :ok ->
+        send_json(conn, 403, %{error: enact_error(require_enact(actor_id, id, conn.body_params))})
+
+      id == "menu" ->
+        case ConcreteRuntime.Workspaces.list(actor_id) do
+          {:ok, list} -> send_json(conn, 200, %{workspaces: list})
+          {:error, :capability_denied} -> send_json(conn, 403, %{error: "capability_denied"})
+        end
+
+      id == "discovery" ->
+        case ConcreteRuntime.Discovery.walk(actor_id) do
+          {:ok, graph} -> send_json(conn, 200, graph)
+          {:error, :capability_denied} -> send_json(conn, 403, %{error: "capability_denied"})
+        end
 
       id == "w1" ->
         case ConcreteRuntime.Workspaces.introduce_user(actor_id, inputs) do
@@ -717,6 +752,29 @@ defmodule ConcreteRuntime.API do
   end
 
   defp maybe_mint_label(_, _, _), do: :ok
+
+  defp require_enact(actor_id, id, params) do
+    nonce = params["nonce"]
+    signature = params["signature"]
+    session = ConcreteRuntime.Session.current()
+
+    cond do
+      not is_binary(signature) or signature == "" ->
+        {:error, :signature_required}
+
+      not is_binary(nonce) or session.nonce != nonce or session.principal_id != actor_id ->
+        {:error, :signature_invalid}
+
+      ConcreteRuntime.EnactSignature.verify?(actor_id, id, nonce, signature) ->
+        :ok
+
+      true ->
+        {:error, :signature_invalid}
+    end
+  end
+
+  defp enact_error(:ok), do: "ok"
+  defp enact_error({:error, reason}), do: Atom.to_string(reason)
 
   defp send_json(conn, status, body) do
     conn

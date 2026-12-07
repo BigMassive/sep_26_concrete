@@ -3,8 +3,8 @@ defmodule ConcreteRuntime.DataObjects do
   Named **data**. The ContentHead is a `ConcreteCommit` with the same content
   blob as information: bytes, and a `describes` citation (ADR 0011). The
   foundation's first commit is the one new blob with no citation.
-  There is no read tree and no write tree. Access is a capability. This slice
-  still checks `read_holders` / `write_holders` on this index.
+  There is no read tree and no write tree. A principal-facing read returns a
+  marker (ADR 0016). Create and update still require `mutate`, which `any` covers.
 
   Updating the payload writes a new commit whose parent is the previous
   head. A Wendy-link is not that write: `append_wendy/3` needs `write-info`
@@ -31,12 +31,7 @@ defmodule ConcreteRuntime.DataObjects do
     with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "mutate"),
          :ok <- require_ipfs(),
          {:ok, draft} <-
-           write_draft(
-             payload,
-             Keyword.get(opts, :read_holders, :members),
-             Keyword.get(opts, :write_holders, :bootstrap),
-             Keyword.get(opts, :describes)
-           ),
+           write_draft(payload, Keyword.get(opts, :describes)),
          {:ok, named} <- attach_name(draft),
          :ok <- store_staged(named) do
       {:ok, public(named)}
@@ -173,13 +168,6 @@ defmodule ConcreteRuntime.DataObjects do
     end
   end
 
-  def holders_for(did) when is_binary(did) do
-    case Process.whereis(__MODULE__) do
-      nil -> %{read: :members, write: :bootstrap}
-      _ -> GenServer.call(__MODULE__, {:holders_for, did})
-    end
-  end
-
   def install(records) when is_list(records) do
     GenServer.call(__MODULE__, {:install, records})
   end
@@ -234,7 +222,6 @@ defmodule ConcreteRuntime.DataObjects do
   def init(opts) do
     data_dir = Keyword.fetch!(opts, :data_dir)
     path = Path.join(data_dir, "data_objects.json")
-    holders = load_holders(Path.join(data_dir, "data_holders.json"))
 
     records =
       if chain_configured?() do
@@ -246,15 +233,13 @@ defmodule ConcreteRuntime.DataObjects do
     {:ok,
      %{
        path: path,
-       holders_path: Path.join(data_dir, "data_holders.json"),
-       holders: holders,
        records: records
      }}
   end
 
   @impl true
   def handle_call({:list_markers, actor_id}, _from, s) do
-    case ConcreteRuntime.Bootstrap.authorize(actor_id, "discovery") do
+    case ConcreteRuntime.Bootstrap.authorize(actor_id, "run-workspace", "discovery") do
       {:ok, _, _} ->
         {:reply, {:ok, Enum.map(s.records, &marker/1)}, s}
 
@@ -269,23 +254,17 @@ defmodule ConcreteRuntime.DataObjects do
         {:reply, {:error, :not_found}, s}
 
       rec ->
-        if payload_readable?(rec, actor_id, s.records) do
-          {:reply, hydrate(rec), s}
-        else
-          {:reply, {:ok, marker(rec)}, s}
-        end
+        _ = actor_id
+        {:reply, {:ok, marker(rec)}, s}
     end
   end
 
   def handle_call({:create, actor_id, label, payload, links, opts}, _from, s) do
     with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "mutate"),
          :ok <- require_ipfs() do
-      read_holders = Keyword.get(opts, :read_holders, :members)
-      write_holders = Keyword.get(opts, :write_holders, :bootstrap)
+      _ = {label, links, opts}
 
-      _ = {label, links}
-
-      case write_new(actor_id, payload, read_holders, write_holders) do
+      case write_new(actor_id, payload) do
         {:ok, rec} ->
           records = s.records ++ [rec]
           persist!(s.path, records)
@@ -425,31 +404,10 @@ defmodule ConcreteRuntime.DataObjects do
 
   def handle_call(:reset, _from, s) do
     persist!(s.path, [])
-    {:reply, :ok, %{s | records: [], holders: %{}}}
-  end
-
-  def handle_call({:holders_for, did}, _from, s) do
-    reply =
-      case find_record(s.records, did) do
-        nil ->
-          Map.get(s.holders, did, %{read: :members, write: :bootstrap})
-
-        rec ->
-          %{read: rec.read_holders, write: Map.get(rec, :write_holders, :bootstrap)}
-      end
-
-    {:reply, reply, s}
+    {:reply, :ok, %{s | records: []}}
   end
 
   def handle_call({:install, records}, _from, s) do
-    records =
-      Enum.map(records, fn rec ->
-        case Map.get(s.holders, rec.did) do
-          nil -> rec
-          h -> %{rec | read_holders: h.read, write_holders: h.write}
-        end
-      end)
-
     persist!(s.path, records)
     {:reply, :ok, %{s | records: records}}
   end
@@ -522,16 +480,14 @@ defmodule ConcreteRuntime.DataObjects do
     {:reply, find_record(s.records, did), s}
   end
 
-  defp write_new(_actor_id, payload, read_holders, write_holders) do
+  defp write_new(_actor_id, payload) do
     payload = stringify_keys(payload)
 
     rec0 = %{
       kind: "data",
       payload: payload,
       entries: [],
-      links: [],
-      read_holders: read_holders,
-      write_holders: write_holders
+      links: []
     }
 
     with {:ok, cid} <-
@@ -545,16 +501,14 @@ defmodule ConcreteRuntime.DataObjects do
     end
   end
 
-  defp write_draft(payload, read_holders, write_holders, describes) do
+  defp write_draft(payload, describes) do
     payload = stringify_keys(payload)
 
     rec0 = %{
       kind: "data",
       payload: payload,
       entries: [],
-      links: [],
-      read_holders: read_holders,
-      write_holders: write_holders
+      links: []
     }
 
     blob = content_blob(payload, describes)
@@ -683,55 +637,7 @@ defmodule ConcreteRuntime.DataObjects do
     end
   end
 
-  defp hydrate(rec) do
-    with {:ok, cid, source} <- cid_for_read(rec),
-         {:ok, loaded} <- ConcreteRuntime.Commit.load(ipfs(), cid) do
-      payload = loaded.content["payload"] || rec.payload
-
-      {:ok,
-       public(rec)
-       |> Map.put(:cid, cid)
-       |> Map.put(:cid_source, source)
-       |> Map.put(:payload, payload)
-       |> Map.put(:describes, ConcreteRuntime.Commit.describes(loaded.content))
-       |> Map.put(:links, ConcreteRuntime.Commit.project_links(loaded.links, rec.did))}
-    end
-  end
-
-  defp cid_for_read(rec) do
-    case iota_name(rec) do
-      did when is_binary(did) and did != "" ->
-        case identity_mod().resolve(did) do
-          {:ok, resolved} ->
-            case ConcreteRuntime.IotaIdentity.on_chain_head_cid(resolved) do
-              {:ok, cid} -> {:ok, cid, "on_chain"}
-              {:error, _} = err -> err
-            end
-
-          {:error, reason} ->
-            {:error, {:iota_resolve_failed, reason}}
-        end
-
-      _ ->
-        {:ok, rec.cid, "otp_index"}
-    end
-  end
-
-  defp payload_readable?(rec, actor_id, records) do
-    case rec.read_holders do
-      :bootstrap ->
-        bootstrap?(actor_id)
-
-      :members ->
-        bootstrap?(actor_id) or d1_member?(records, actor_id)
-
-      list when is_list(list) ->
-        actor_id in list
-
-      _ ->
-        false
-    end
-  end
+  defp payload_readable?(_rec, _actor_id, _records), do: false
 
   def write_permitted?(actor_id, rec) when is_binary(actor_id) and is_map(rec) do
     require_write(rec, actor_id) == :ok
@@ -760,23 +666,8 @@ defmodule ConcreteRuntime.DataObjects do
     end
   end
 
-  defp require_write(rec, actor_id) do
-    cond do
-      bootstrap?(actor_id) ->
-        :ok
-
-      rec.write_holders == :bootstrap ->
-        {:error, :capability_denied}
-
-      is_list(rec.write_holders) and actor_id in rec.write_holders ->
-        :ok
-
-      d5_owner?(rec, actor_id) ->
-        :ok
-
-      true ->
-        {:error, :capability_denied}
-    end
+  defp require_write(_rec, actor_id) do
+    if bootstrap?(actor_id), do: :ok, else: {:error, :capability_denied}
   end
 
   defp bootstrap?(actor_id) do
@@ -791,12 +682,6 @@ defmodule ConcreteRuntime.DataObjects do
       _ ->
         false
     end
-  end
-
-  defp d1_member?(records, actor_id) do
-    d1 = cot_record(records, "d1_did")
-    keys = (d1 && ConcreteRuntime.Directories.public_keys(records, d1)) || []
-    actor_id in keys
   end
 
   defp marker(rec) do
@@ -816,8 +701,6 @@ defmodule ConcreteRuntime.DataObjects do
       kind: "data",
       payload: rec.payload,
       links: encode_links(rec.links),
-      read_holders: rec.read_holders,
-      write_holders: Map.get(rec, :write_holders, :bootstrap),
       identity_object_id: Map.get(rec, :identity_object_id),
       controller_cap_id: Map.get(rec, :controller_cap_id),
       describes: cached_describes(rec)
@@ -862,13 +745,6 @@ defmodule ConcreteRuntime.DataObjects do
     cot = ConcreteRuntime.Bootstrap.cot_index() || %{}
     did = cot[key]
     if is_binary(did), do: find_record(records, did), else: nil
-  end
-
-  defp d5_owner?(rec, actor_id) do
-    cot = ConcreteRuntime.Bootstrap.cot_index() || %{}
-    d5s = Map.values(cot["d5"] || %{})
-    key = rec.payload["public_key"] || rec.payload[:public_key]
-    rec.did in d5s and key == actor_id
   end
 
   defp find_record(records, did) do
@@ -932,7 +808,7 @@ defmodule ConcreteRuntime.DataObjects do
   defp persist!(path, records) do
     if chain_configured?() do
       File.rm(path)
-      write_holders(Path.join(Path.dirname(path), "data_holders.json"), records)
+      _ = records
     else
       File.mkdir_p!(Path.dirname(path))
       File.write!(path, Jason.encode!(Enum.map(records, &to_json/1), pretty: true))
@@ -944,39 +820,6 @@ defmodule ConcreteRuntime.DataObjects do
     function_exported?(mod, :configured?, 0) and mod.configured?()
   end
 
-  defp load_holders(path) do
-    case File.read(path) do
-      {:ok, body} ->
-        case Jason.decode(body) do
-          {:ok, map} when is_map(map) ->
-            Map.new(map, fn {did, h} ->
-              {did, %{read: decode_holders(h["read"]), write: decode_holders(h["write"])}}
-            end)
-
-          _ ->
-            %{}
-        end
-
-      _ ->
-        %{}
-    end
-  end
-
-  defp write_holders(path, records) do
-    File.mkdir_p!(Path.dirname(path))
-
-    map =
-      Map.new(records, fn r ->
-        {r.did,
-         %{
-           "read" => encode_holders(r.read_holders),
-           "write" => encode_holders(Map.get(r, :write_holders, :bootstrap))
-         }}
-      end)
-
-    File.write!(path, Jason.encode!(map, pretty: true))
-  end
-
   defp to_json(r) do
     %{
       "did" => r.did,
@@ -986,8 +829,6 @@ defmodule ConcreteRuntime.DataObjects do
       "payload" => stringify_keys(r.payload),
       "entries" => dump_entries(Map.get(r, :entries, [])),
       "links" => Enum.map(encode_links(r.links), fn l -> %{"did" => l.did, "cid" => l.cid} end),
-      "read_holders" => encode_holders(r.read_holders),
-      "write_holders" => encode_holders(Map.get(r, :write_holders, :bootstrap)),
       "identity_object_id" => Map.get(r, :identity_object_id),
       "controller_cap_id" => Map.get(r, :controller_cap_id)
     }
@@ -1002,8 +843,6 @@ defmodule ConcreteRuntime.DataObjects do
       payload: m["payload"] || %{},
       entries: load_entries(m["entries"] || []),
       links: encode_links(m["links"] || []),
-      read_holders: decode_holders(m["read_holders"]),
-      write_holders: decode_holders(m["write_holders"] || "bootstrap"),
       identity_object_id: m["identity_object_id"],
       controller_cap_id: m["controller_cap_id"]
     }
@@ -1028,16 +867,6 @@ defmodule ConcreteRuntime.DataObjects do
       }
     end)
   end
-
-  defp encode_holders(:bootstrap), do: "bootstrap"
-  defp encode_holders(:members), do: "members"
-  defp encode_holders(list) when is_list(list), do: list
-  defp encode_holders(_), do: "members"
-
-  defp decode_holders("bootstrap"), do: :bootstrap
-  defp decode_holders("members"), do: :members
-  defp decode_holders(list) when is_list(list), do: list
-  defp decode_holders(_), do: :members
 
   defp short_id do
     :crypto.strong_rand_bytes(8) |> Base.url_encode64(padding: false)

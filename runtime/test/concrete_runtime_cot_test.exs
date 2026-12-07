@@ -156,8 +156,12 @@ defmodule ConcreteRuntime.CotTest do
     refute Map.has_key?(d4, :payload)
 
     {:ok, d4_helen} = ConcreteRuntime.DataObjects.get(helen, genesis.d4_did)
-    refute Map.get(d4_helen, :marker, false)
-    assert ConcreteRuntime.Directories.pin_pairs(d4_helen) != []
+    assert d4_helen.marker == true
+    refute Map.has_key?(d4_helen, :payload)
+
+    assert ConcreteRuntime.Directories.pin_pairs(
+             ConcreteRuntime.DataObjects.record(genesis.d4_did)
+           ) != []
   end
 
   test "W2 link_dids records every chosen target and still auto-links D5", %{
@@ -449,8 +453,11 @@ defmodule ConcreteRuntime.CotTest do
     assert d1_stranger.marker == true
 
     {:ok, d1_alice} = ConcreteRuntime.DataObjects.get(alice.public_key, genesis.d1_did)
-    refute Map.get(d1_alice, :marker, false)
-    assert alice.public_key in ConcreteRuntime.Directories.public_keys(d1_alice)
+    assert d1_alice.marker == true
+
+    assert alice.public_key in ConcreteRuntime.Directories.public_keys(
+             ConcreteRuntime.DataObjects.record(genesis.d1_did)
+           )
 
     :ok = ConcreteRuntime.Workspaces.logout(helen)
 
@@ -607,10 +614,21 @@ defmodule ConcreteRuntime.CotTest do
              )
            end)
 
+    nonce = ConcreteRuntime.Session.current().nonce
+
+    sig =
+      ConcreteRuntime.TestEnactSigner.sign(
+        alice.public_key,
+        ConcreteRuntime.EnactSignature.message(alice.public_key, "w2", nonce),
+        nil
+      )
+
     conn =
       Plug.Test.conn(:post, "/v1/workspaces/run", %{
         "principal_id" => alice.public_key,
         "id" => "w2",
+        "nonce" => nonce,
+        "signature" => sig,
         "text" => "http refusal",
         "readers" => ["Alice"],
         "writers" => ["Alice"],

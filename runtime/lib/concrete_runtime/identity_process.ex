@@ -2,7 +2,8 @@ defmodule ConcreteRuntime.IdentityProcess do
   @moduledoc """
   King-started child: username + PIN. Stub α/β/ω that pass granted caps.
 
-  This is not ML-DSA session binding (ADR 0008 stage 5 later).
+  Login checks the username and PIN. Starting a workspace is signed separately
+  (ADR 0016). The nonce on the session is provisional.
 
   Lab stand-in — rewrite as seL4 later. No NIFs.
   """

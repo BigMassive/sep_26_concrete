@@ -12,7 +12,8 @@ defmodule ConcreteRuntime.Discovery do
   """
 
   def walk(principal_id) when is_binary(principal_id) do
-    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(principal_id, "discovery") do
+    with {:ok, _, _} <-
+           ConcreteRuntime.Bootstrap.authorize(principal_id, "run-workspace", "discovery") do
       cot = ConcreteRuntime.Bootstrap.cot_index()
       d5_map = cot["d5"] || %{}
       start = d5_map[principal_id] || cot["g_did"]

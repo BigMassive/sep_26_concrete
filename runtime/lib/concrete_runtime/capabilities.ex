@@ -50,7 +50,8 @@ defmodule ConcreteRuntime.Capabilities do
     }
 
     with {:ok, rec} <- ConcreteRuntime.DataObjects.create(actor_id, "capability", payload, []),
-         :ok <- hang(actor_id, rec.did) do
+         :ok <- hang(actor_id, rec.did, view.holder),
+         :ok <- maybe_title(actor_id, rec.did, cap, view.holder) do
       {:ok, hd(object_view(rec))}
     end
   end
@@ -68,13 +69,49 @@ defmodule ConcreteRuntime.Capabilities do
       (cap.resource == "*" or cap.resource == resource)
   end
 
-  defp hang(actor_id, did) do
-    case circle_root(actor_id) do
-      g when is_binary(g) ->
-        ConcreteRuntime.WendyLinks.from_circle(actor_id, g, did)
+  defp hang(actor_id, did, holder) do
+    case holder_d5(holder) do
+      d5 when is_binary(d5) ->
+        case ConcreteRuntime.WendyLinks.relate(actor_id, d5, did, everyone: false) do
+          {:ok, _} -> :ok
+          {:error, _} = err -> err
+        end
 
       _ ->
+        case circle_root(actor_id) do
+          g when is_binary(g) ->
+            ConcreteRuntime.WendyLinks.from_circle(actor_id, g, did)
+
+          _ ->
+            :ok
+        end
+    end
+  end
+
+  defp holder_d5(holder) when is_binary(holder) do
+    cot = ConcreteRuntime.Bootstrap.cot_index() || %{}
+    d5s = cot["d5"] || %{}
+    d5 = d5s[holder]
+    if is_binary(d5) and d5 != "", do: d5, else: nil
+  end
+
+  defp holder_d5(_), do: nil
+
+  defp maybe_title(actor_id, cap_did, cap, holder) do
+    title = cap[:title] || cap["title"]
+
+    if is_binary(title) and title != "" do
+      with {:ok, leaf} <-
+             ConcreteRuntime.InfoObjects.create(actor_id, title,
+               read_list: [holder],
+               write_list: [actor_id]
+             ),
+           {:ok, _} <-
+             ConcreteRuntime.WendyLinks.relate(actor_id, cap_did, leaf.did, everyone: false) do
         :ok
+      end
+    else
+      :ok
     end
   end
 

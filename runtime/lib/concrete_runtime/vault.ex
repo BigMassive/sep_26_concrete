@@ -41,6 +41,13 @@ defmodule ConcreteRuntime.Vault do
     end
   end
 
+  def sign(principal_id, message) when is_binary(principal_id) and is_binary(message) do
+    case require_pid(principal_id) do
+      {:ok, pid} -> GenServer.call(pid, {:sign, principal_id, message})
+      {:error, _} = err -> err
+    end
+  end
+
   def ensure_import(principal_id, private_key)
       when is_binary(principal_id) and is_binary(private_key) do
     with {:ok, _} <- ensure(principal_id) do
@@ -123,6 +130,27 @@ defmodule ConcreteRuntime.Vault do
   end
 
   @impl true
+  def handle_call({:sign, caller, message}, _from, state) do
+    cond do
+      caller != state.principal_id or not state.in_use or not is_binary(state.private_key) ->
+        {:reply, {:error, :use_vault_denied}, state}
+
+      true ->
+        signature =
+          ConcreteRuntime.EnactSignature.sign_bytes(
+            state.principal_id,
+            message,
+            state.private_key
+          )
+
+        if signature == "" do
+          {:reply, {:error, :sign_failed}, state}
+        else
+          {:reply, {:ok, signature}, state}
+        end
+    end
+  end
+
   def handle_call({:import, caller, private_key}, _from, state) do
     cond do
       caller != state.principal_id ->

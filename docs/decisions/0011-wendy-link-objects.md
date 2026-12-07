@@ -36,7 +36,7 @@ This slice's writer still stores some bytes as a payload map and some as a text 
 
 ### Versioned data
 
-A data DID’s ContentHead is that commit. A reader who passes the current access check on the name may hydrate the head or any ancestor. The ContentHead stays where it is while they read. Current access covers every ancestor. Data access is a capability that covers the name. `read_holders` and `write_holders` on the OTP index are the stand-in this slice still checks. Those holders are not copied into the commit. An ancestor does not snapshot an earlier holder list.
+A data DID’s ContentHead is that commit. A reader who passes the current access check on the name may hydrate the head or any ancestor. The ContentHead stays where it is while they read. Current access covers every ancestor. Data access is a capability. A principal-facing read returns a marker ([ADR 0016](0016-capabilities-gate-workspace-and-discovery.md)). Holder lists are not copied into the commit. An ancestor does not snapshot an earlier holder list.
 
 To make an old payload current, write a new commit whose content tree is the old one and whose parent is the current head, then move the ContentHead. The later payload stays an ancestor. Pointing the head directly at the old commit would drop the later commits off the name.
 

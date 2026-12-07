@@ -305,7 +305,6 @@ defmodule ConcreteRuntime.ChainIndex do
 
   defp data_record(node) do
     loaded = node.loaded
-    holders = ConcreteRuntime.DataObjects.holders_for(node.did)
 
     %{
       did: node.did,
@@ -316,9 +315,7 @@ defmodule ConcreteRuntime.ChainIndex do
       payload: loaded.content["payload"] || %{},
       describes: ConcreteRuntime.Commit.describes(loaded.content),
       entries: loaded.links,
-      links: ConcreteRuntime.Commit.project_links(loaded.links, node.did),
-      read_holders: holders.read,
-      write_holders: holders.write
+      links: ConcreteRuntime.Commit.project_links(loaded.links, node.did)
     }
   end
 

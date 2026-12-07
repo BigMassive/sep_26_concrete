@@ -71,6 +71,10 @@ var _busy_timer: Timer = null
 var _busy_pulse: bool = false
 var _progress_inflight: bool = false
 var _link_dids: Array = []
+var _enact_nonce: String = ""
+var _pending_tag: String = ""
+var _pending_id: String = ""
+var _pending_extra: Dictionary = {}
 var _picker_open: bool = false
 
 
@@ -215,8 +219,9 @@ func _on_http_completed(result: int, code: int, _headers: PackedStringArray, bod
 				return
 			_end_busy(true)
 			_hide_status()
-			status_label.text = "Genesis ok — King minted. Not signed HTTP."
+			status_label.text = "Genesis ok — King minted."
 			if typeof(parsed) == TYPE_DICTIONARY:
+				_enact_nonce = str(parsed.get("nonce", ""))
 				session_principal_id = str(parsed.get("principal", {}).get("id", ""))
 				session_username = str(parsed.get("principal", {}).get("display_name", "Helen"))
 				session_keyed = not session_principal_id.is_empty()
@@ -231,6 +236,8 @@ func _on_http_completed(result: int, code: int, _headers: PackedStringArray, bod
 				status_label.text = "Login failed (%s): %s" % [code, text]
 				return
 			if typeof(parsed) == TYPE_DICTIONARY:
+				var sess: Dictionary = parsed.get("session", {})
+				_enact_nonce = str(sess.get("nonce", ""))
 				var p: Dictionary = parsed.get("principal", {})
 				session_principal_id = str(p.get("id", ""))
 				session_username = str(p.get("display_name", ""))
@@ -254,6 +261,28 @@ func _on_http_completed(result: int, code: int, _headers: PackedStringArray, bod
 			_emit_session()
 			status_label.text = "Zeroised — King-making re-opened (chain wipe is stubbed)."
 			_refresh()
+		"vault_sign":
+			if code >= 400:
+				_end_busy(false)
+				status_label.text = "Sign failed (%s): %s" % [code, text]
+				return
+			var body := {
+				"principal_id": _actor(),
+				"id": _pending_id,
+				"nonce": _enact_nonce,
+				"signature": str(parsed.get("signature", "")) if typeof(parsed) == TYPE_DICTIONARY else "",
+			}
+			for key in _pending_extra.keys():
+				body[key] = _pending_extra[key]
+			_http_post("/v1/workspaces/run", body, _pending_tag)
+		"run_discovery":
+			if code >= 400:
+				_end_busy(false)
+				status_label.text = "Discovery failed (%s): %s" % [code, text]
+				return
+			_end_busy(true)
+			if typeof(parsed) == TYPE_DICTIONARY:
+				_show_discovery(parsed)
 		"run_w1":
 			if code == 403:
 				_end_busy(false)
@@ -474,8 +503,10 @@ func _show_launcher(workspaces: Array) -> void:
 			continue
 		var w: Dictionary = w_any
 		var id := str(w.get("id", ""))
-		box.add_child(_btn("Run %s" % _workspace_menu_label(id), _open_workspace.bind(id)))
-	box.add_child(_btn("Discovery", _open_discovery))
+		var label := str(w.get("title", ""))
+		if label.is_empty():
+			label = _workspace_menu_label(id)
+		box.add_child(_btn(label, _open_workspace.bind(id)))
 	box.add_child(_btn("Exit session", func() -> void:
 		_http_post("/v1/session/logout", {"principal_id": _actor()}, "logout")
 	))
@@ -493,6 +524,10 @@ func _workspace_menu_label(id: String) -> String:
 			return "w1 — add user"
 		"w2":
 			return "w2 — write info"
+		"discovery":
+			return "discovery"
+		"menu":
+			return "menu"
 		_:
 			return id
 
@@ -504,11 +539,25 @@ func _open_w0() -> void:
 
 func _open_workspace(id: String) -> void:
 	_workspace_id = id
+	if id == "discovery":
+		_signed_run("discovery", {}, "run_discovery")
+		return
 	_http_get("/v1/workspace?id=%s&principal_id=%s" % [id.uri_encode(), _actor().uri_encode()], "workspace")
 
 
 func _open_discovery() -> void:
-	_http_get("/v1/discovery?principal_id=%s" % _actor().uri_encode(), "discovery")
+	_signed_run("discovery", {}, "run_discovery")
+
+
+func _signed_run(id: String, extra: Dictionary, tag: String) -> void:
+	_pending_tag = tag
+	_pending_id = id
+	_pending_extra = extra
+	_http_post("/v1/vault/sign", {
+		"principal_id": _actor(),
+		"id": id,
+		"nonce": _enact_nonce,
+	}, "vault_sign")
 
 
 func _show_workspace(ws: Dictionary) -> void:
@@ -1329,16 +1378,12 @@ func _on_run_graph() -> void:
 				"pin": _graph_text("pin"),
 			}, "genesis")
 		"w1":
-			_http_post("/v1/workspaces/run", {
-				"principal_id": _actor(),
-				"id": "w1",
+			_signed_run("w1", {
 				"username": _graph_text("username"),
 				"public_key": _graph_text("public_key"),
 			}, "run_w1")
 		"w2":
-			_http_post("/v1/workspaces/run", {
-				"principal_id": _actor(),
-				"id": "w2",
+			_signed_run("w2", {
 				"text": _graph_text("text"),
 				"readers": _graph_access("read"),
 				"writers": _graph_access("write"),

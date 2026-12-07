@@ -28,6 +28,33 @@ if [[ -f "${MINT_FILE}" ]] && [[ "$(tr -d '[:space:]' <"${MINT_FILE}")" == "full
   exit 1
 fi
 
+write_papers() {
+  local py="python3"
+  if [[ -x "${ROOT}/lab/.venv/bin/python" ]]; then
+    py="${ROOT}/lab/.venv/bin/python"
+  fi
+  if ! "${py}" -c "import dilithium_py" >/dev/null 2>&1; then
+    echo "dilithium-py is not installed; personas keep the paper-label keys." >&2
+    return 0
+  fi
+  mkdir -p "${RUN}"
+  CONCRETE_VAULT_DIR="${RUN}/vault" "${py}" "${ROOT}/scripts/user-identity.py" onboard --username Helen >/dev/null
+  CONCRETE_VAULT_DIR="${RUN}/vault" "${py}" "${ROOT}/scripts/user-identity.py" onboard --username Alice >/dev/null
+  python3 - "${py}" "${ROOT}/scripts/user-identity.py" "${RUN}/papers.json" <<'PY'
+import json, os, subprocess, sys
+py, script, dest = sys.argv[1:]
+env = dict(os.environ)
+env["CONCRETE_VAULT_DIR"] = os.path.dirname(dest) + "/vault"
+people = {}
+for name in ("Helen", "Alice"):
+    out = subprocess.check_output([py, script, "paper", "--username", name], env=env, text=True)
+    people[name] = json.loads(out)
+json.dump(people, open(dest, "w"), indent=2)
+print(dest)
+PY
+  export CONCRETE_PAPERS_FILE="${RUN}/papers.json"
+}
+
 write_pins() {
   python3 - "${LOG}" "${PINS}" "${NAME}" <<'PY'
 import datetime, json, sys
@@ -79,6 +106,7 @@ if ! curl -sf "http://127.0.0.1:${HTTP_PORT}/health" >/dev/null; then
 fi
 
 export GODOT_BIN
+write_papers
 "${ROOT}/scripts/ensure-godot-import.sh"
 
 mkdir -p "${RUN}"

@@ -154,10 +154,13 @@ defmodule ConcreteRuntime.FoundationTest do
       assert Enum.any?(any.meaning, &(&1["did"] == cot["hqdm_did"]))
       assert Enum.any?(any.meaning, &(&1["did"] == cot["data_types_did"]))
 
-      for did <- [cot["foundation_did"], cot["hqdm_did"], any.did] do
+      for did <- [cot["foundation_did"], cot["hqdm_did"]] do
         rec = ConcreteRuntime.DataObjects.record(did)
         assert Enum.any?(rec.links, &(&1.did == cot["g_did"]))
       end
+
+      any_rec = ConcreteRuntime.DataObjects.record(any.did)
+      assert Enum.any?(any_rec.links, &(&1.did == cot["d5"][genesis.principal.id]))
 
       {:ok, first} = ConcreteRuntime.Commit.load(ipfs, pin.cid)
       assert ConcreteRuntime.Foundation.class_of_class_citation(first.content["payload"]) == nil
@@ -222,6 +225,24 @@ defmodule ConcreteRuntime.FoundationTest do
                )
 
       assert ConcreteRuntime.Directories.person_for_key(genesis.principal.id) == person.did
+
+      menu =
+        Enum.find(ConcreteRuntime.Capabilities.objects(), fn cap ->
+          cap.verb == "run-workspace" and cap.resource == "menu"
+        end)
+
+      assert menu
+      assert menu.holder == genesis.principal.id
+
+      titles =
+        ConcreteRuntime.Workspaces.list(genesis.principal.id)
+        |> elem(1)
+        |> Enum.map(& &1.title)
+
+      assert "Introduce user" in titles
+      assert "Write information" in titles
+      assert "Discovery" in titles
+      refute "Menu" in titles
 
       cap = ConcreteRuntime.DataObjects.record(any.did)
       {:ok, cap_commit} = ConcreteRuntime.Commit.load(ipfs, cap.cid)

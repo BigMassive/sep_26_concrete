@@ -1,8 +1,8 @@
 defmodule ConcreteRuntime.Session do
   @moduledoc """
   One seated login on this node. Esc (Godot unsit) does not clear this.
-  Exit session drops this user's vault use. OTP still trusts `principal_id`
-  on HTTP — not signed sessions (ADR 0008 stage 5 later).
+  Exit session drops this user's vault use. Starting a workspace is signed
+  (ADR 0016). The nonce here is provisional.
   """
   use GenServer
 
@@ -57,7 +57,8 @@ defmodule ConcreteRuntime.Session do
       principal_id: principal.id,
       username: principal.display_name,
       abw: abw,
-      note: "not signed HTTP — OTP trusts principal_id until ADR 0008-5"
+      nonce: nonce(),
+      note: "enact requests are signed; the nonce binding is provisional (ADR 0016)"
     }
 
     {:reply, {:ok, state}, state}
@@ -71,13 +72,18 @@ defmodule ConcreteRuntime.Session do
     {:reply, :ok, empty()}
   end
 
+  defp nonce do
+    Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
+  end
+
   defp empty do
     %{
       logged_in: false,
       principal_id: nil,
       username: nil,
       abw: nil,
-      note: "not signed HTTP — OTP trusts principal_id until ADR 0008-5"
+      nonce: nil,
+      note: "enact requests are signed; the nonce binding is provisional (ADR 0016)"
     }
   end
 end

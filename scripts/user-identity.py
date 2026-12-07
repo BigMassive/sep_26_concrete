@@ -110,15 +110,79 @@ def onboard(username: str) -> dict:
     }
 
 
+def paper(username: str) -> dict:
+    vdir = vault_dir()
+    path = user_path(vdir, username)
+    if not path.exists():
+        raise SystemExit(f"no vault file for {username}")
+    rec = json.loads(path.read_text())
+    master = bytes.fromhex(rec["master_seed_hex"])
+    pk, _sk = derive_index0(master)
+    return {
+        "username": rec.get("username", username),
+        "public_key": encode_id(pk),
+        "seed_hex": rec["master_seed_hex"],
+    }
+
+
+def signing_key(seed_hex: str):
+    master = bytes.fromhex(seed_hex)
+    _pk, sk = derive_index0(master)
+    return sk
+
+
+def public_bytes(public_key: str) -> bytes:
+    import base64
+
+    raw = public_key.split(":", 1)[-1]
+    pad = "=" * ((4 - len(raw) % 4) % 4)
+    return base64.urlsafe_b64decode(raw + pad)
+
+
+def sign_message(seed_hex: str, message: bytes) -> str:
+    import base64
+
+    sig = ML_DSA_87.sign(signing_key(seed_hex), message)
+    return base64.b64encode(sig).decode("ascii")
+
+
+def verify_message(public_key: str, message: bytes, signature_b64: str) -> bool:
+    import base64
+
+    sig = base64.b64decode(signature_b64)
+    return bool(ML_DSA_87.verify(public_bytes(public_key), message, sig))
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="ADR 0008 user-identity sidecar")
-    p.add_argument("cmd", choices=["onboard"])
-    p.add_argument("--username", required=True)
+    p.add_argument("cmd", choices=["onboard", "paper", "sign", "verify"])
+    p.add_argument("--username")
+    p.add_argument("--seed-hex")
+    p.add_argument("--message-b64")
+    p.add_argument("--public-key")
+    p.add_argument("--signature-b64")
     args = p.parse_args()
     if args.cmd == "onboard":
+        if not args.username:
+            raise SystemExit("--username required")
         out = onboard(args.username)
-        json.dump(out, sys.stdout)
-        sys.stdout.write("\n")
+    elif args.cmd == "paper":
+        if not args.username:
+            raise SystemExit("--username required")
+        out = paper(args.username)
+    elif args.cmd == "sign":
+        import base64
+
+        message = base64.b64decode(args.message_b64 or "")
+        out = {"signature": sign_message(args.seed_hex or "", message)}
+    else:
+        import base64
+
+        message = base64.b64decode(args.message_b64 or "")
+        ok = verify_message(args.public_key or "", message, args.signature_b64 or "")
+        out = {"ok": ok}
+    json.dump(out, sys.stdout)
+    sys.stdout.write("\n")
 
 
 if __name__ == "__main__":

@@ -12,9 +12,12 @@ fi
 
 "${ROOT}/scripts/session-load.sh" "${NAME}"
 
+# A circle founded on the paper labels still logs in with paper-helen-sk.
+# A circle founded from a sidecar seed sets HELEN_SEED to that seed hex.
+HELEN_SECRET="${HELEN_SEED:-paper-helen-sk}"
 login="$(curl -sf -m 30 -X POST http://127.0.0.1:4000/v1/session/login \
   -H 'content-type: application/json' \
-  -d '{"username":"Helen","pin":"13579","private_key":"paper-helen-sk"}')"
+  -d "{\"username\":\"Helen\",\"pin\":\"13579\",\"private_key\":\"${HELEN_SECRET}\"}")"
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d.get("principal",{}).get("display_name")=="Helen", d' "${login}"
 echo "Helen logged in."
 

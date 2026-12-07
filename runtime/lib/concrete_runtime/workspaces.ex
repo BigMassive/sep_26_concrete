@@ -522,12 +522,7 @@ defmodule ConcreteRuntime.Workspaces do
   end
 
   def handle_call({:list, actor_id}, _from, s) do
-    runnable =
-      Enum.filter(s.workspaces, fn w ->
-        Map.get(w, :system) != true and can_run?(actor_id, w.id)
-      end)
-
-    {:reply, {:ok, Enum.map(runnable, &public_ws(&1, actor_id))}, s}
+    {:reply, menu_for(actor_id), s}
   end
 
   def handle_call({:get, actor_id, workspace_id}, _from, s) do
@@ -652,8 +647,7 @@ defmodule ConcreteRuntime.Workspaces do
              helen.id,
              "d4",
              ConcreteRuntime.Directories.empty_set("Pin"),
-             [],
-             read_holders: :bootstrap
+             []
            ),
          :ok <- ConcreteRuntime.Progress.note("D5"),
          {:ok, d5} <-
@@ -661,8 +655,7 @@ defmodule ConcreteRuntime.Workspaces do
              helen.id,
              "d5",
              %{"kind" => "individual", "class" => "DiscoveryRoot"},
-             [],
-             write_holders: [helen.id]
+             []
            ),
          ds <- [d1, d2, d3, d4, d5],
          :ok <- ConcreteRuntime.Progress.note("G"),
@@ -678,16 +671,21 @@ defmodule ConcreteRuntime.Workspaces do
          :ok <- mint_named_leaf(helen.id, "d5", d5.did, true),
          :ok <- mint_named_leaf(helen.id, "G", g.did, false),
          :ok <- link_each(helen.id, ds, g.did),
+         {:ok, menu} <- seed_workspace(helen, "menu", "Menu", menu_layout()),
          {:ok, w1} <- seed_workspace(helen, "w1", "Introduce user", w1_layout()),
          {:ok, w2} <- seed_workspace(helen, "w2", "Write information", w2_layout()),
+         {:ok, discovery} <- seed_workspace(helen, "discovery", "Discovery", discovery_layout()),
+         :ok <- relate_ok(helen.id, g.did, menu.title_did, false),
          :ok <- relate_ok(helen.id, g.did, w1.title_did, false),
          :ok <- relate_ok(helen.id, g.did, w2.title_did, false),
+         :ok <- relate_ok(helen.id, g.did, discovery.title_did, false),
+         :ok <- ConcreteRuntime.Bootstrap.remember_d5(helen.id, d5.did),
          {:ok, foundation} <- ConcreteRuntime.Foundation.publish(helen.id, g.did),
          {:ok, hqdm} <- ConcreteRuntime.Hqdm.publish(helen.id, g.did),
          :ok <-
            ConcreteRuntime.Foundation.cite_class_of_class(helen.id, foundation.did, hqdm.did),
          :ok <- grant_any(helen.id, foundation.did, hqdm.did),
-         :ok <- grant_helen_caps(helen.id, w1, w2),
+         :ok <- grant_helen_caps(helen.id, [menu, w1, w2, discovery]),
          {:ok, types} <-
            ConcreteRuntime.DataTypes.publish(helen.id, g.did, foundation.did, hqdm.did),
          {:ok, _} <-
@@ -720,7 +718,7 @@ defmodule ConcreteRuntime.Workspaces do
          },
          :ok <- ConcreteRuntime.CotRoot.commit(g.identity_object_id || g.did),
          :ok <- ConcreteRuntime.Bootstrap.finish_genesis(cot) do
-      workspaces = [w1, w2]
+      workspaces = [menu, w1, w2, discovery]
 
       {:ok,
        %{
@@ -792,7 +790,6 @@ defmodule ConcreteRuntime.Workspaces do
                "username" => username
              },
              [],
-             write_holders: [alice.id],
              describes: data_type_citation()
            ),
          :ok <- mint_named_leaf(actor_id, "d5", d5.did, true),
@@ -1001,7 +998,7 @@ defmodule ConcreteRuntime.Workspaces do
              session: session,
              principal: Map.take(principal, [:id, :display_name, :public_key]),
              vault: ConcreteRuntime.Vault.status(principal.id),
-             note: "not signed HTTP — OTP trusts principal_id until ADR 0008-5"
+             note: "starting a workspace is signed (ADR 0016)"
            }}
         end
     end
@@ -1057,38 +1054,144 @@ defmodule ConcreteRuntime.Workspaces do
     end
   end
 
-  defp grant_helen_caps(helen_id, w1, w2) do
-    Enum.each(
-      [
-        %{holder: helen_id, verb: "introduce-user", resource: "w1", workspace_cid: w1.data_cid},
-        %{holder: helen_id, verb: "run-workspace", resource: "w1", workspace_cid: w1.data_cid},
-        %{holder: helen_id, verb: "run-workspace", resource: "w2", workspace_cid: w2.data_cid},
-        %{holder: helen_id, verb: "write-info", resource: "*"},
-        %{holder: helen_id, verb: "discovery", resource: "*"},
-        %{holder: helen_id, verb: "use-vault", resource: helen_id}
-      ],
-      fn cap -> ConcreteRuntime.Bootstrap.grant(helen_id, cap) end
-    )
+  defp grant_helen_caps(helen_id, workspaces) do
+    cid = fn id ->
+      ws = Enum.find(workspaces, &(&1.id == id))
+      ws && ws.data_cid
+    end
 
-    :ok
+    grant_each(helen_id, [
+      %{
+        holder: helen_id,
+        verb: "run-workspace",
+        resource: "menu",
+        title: "Menu",
+        workspace_cid: cid.("menu")
+      },
+      %{holder: helen_id, verb: "introduce-user", resource: "w1", workspace_cid: cid.("w1")},
+      %{
+        holder: helen_id,
+        verb: "run-workspace",
+        resource: "w1",
+        title: "Introduce user",
+        workspace_cid: cid.("w1")
+      },
+      %{
+        holder: helen_id,
+        verb: "run-workspace",
+        resource: "w2",
+        title: "Write information",
+        workspace_cid: cid.("w2")
+      },
+      %{
+        holder: helen_id,
+        verb: "run-workspace",
+        resource: "discovery",
+        title: "Discovery",
+        workspace_cid: cid.("discovery")
+      },
+      %{holder: helen_id, verb: "write-info", resource: "*"},
+      %{holder: helen_id, verb: "use-vault", resource: helen_id}
+    ])
   end
 
   defp grant_alice(actor_id, alice_id, workspaces) do
-    w2 = Enum.find(workspaces, &(&1.id == "w2"))
-    w2_cid = w2 && Map.get(w2, :data_cid)
+    cid = fn id ->
+      ws = Enum.find(workspaces, &(&1.id == id))
+      ws && ws.data_cid
+    end
 
-    Enum.each(
-      [
-        %{holder: alice_id, verb: "home", resource: "*"},
-        %{holder: alice_id, verb: "write-info", resource: "*"},
-        %{holder: alice_id, verb: "discovery", resource: "*"},
-        %{holder: alice_id, verb: "use-vault", resource: alice_id},
-        %{holder: alice_id, verb: "run-workspace", resource: "w2", workspace_cid: w2_cid}
-      ],
-      fn cap -> ConcreteRuntime.Bootstrap.grant(actor_id, cap) end
-    )
+    grant_each(actor_id, [
+      %{holder: alice_id, verb: "home", resource: "*"},
+      %{holder: alice_id, verb: "write-info", resource: "*"},
+      %{holder: alice_id, verb: "use-vault", resource: alice_id},
+      %{
+        holder: alice_id,
+        verb: "run-workspace",
+        resource: "menu",
+        title: "Menu",
+        workspace_cid: cid.("menu")
+      },
+      %{
+        holder: alice_id,
+        verb: "run-workspace",
+        resource: "w2",
+        title: "Write information",
+        workspace_cid: cid.("w2")
+      },
+      %{
+        holder: alice_id,
+        verb: "run-workspace",
+        resource: "discovery",
+        title: "Discovery",
+        workspace_cid: cid.("discovery")
+      }
+    ])
+  end
 
-    :ok
+  defp grant_each(actor_id, caps) do
+    Enum.reduce_while(caps, :ok, fn cap, :ok ->
+      case ConcreteRuntime.Bootstrap.grant(actor_id, cap) do
+        {:ok, _} -> {:cont, :ok}
+        {:error, _} = err -> {:halt, err}
+      end
+    end)
+  end
+
+  defp menu_for(actor_id) do
+    with {:ok, _, _} <- ConcreteRuntime.Bootstrap.authorize(actor_id, "run-workspace", "menu") do
+      {:ok, menu_entries(actor_id)}
+    end
+  end
+
+  defp menu_entries(actor_id) do
+    cot = ConcreteRuntime.Bootstrap.cot_index() || %{}
+    d5 = (cot["d5"] || %{})[actor_id]
+    root = is_binary(d5) && ConcreteRuntime.DataObjects.record(d5)
+
+    links = if root, do: root.links || [], else: []
+
+    links
+    |> Enum.flat_map(fn link ->
+      did = link[:did] || link["did"]
+      rec = is_binary(did) && ConcreteRuntime.DataObjects.record(did)
+      payload = rec && rec.payload
+
+      if is_map(payload) and payload["kind"] == "capability" and
+           payload["verb"] == "run-workspace" and payload["holder"] == actor_id and
+           payload["resource"] != "menu" do
+        [%{id: payload["resource"], title: title_for(actor_id, rec), verb: "run-workspace"}]
+      else
+        []
+      end
+    end)
+  end
+
+  defp title_for(actor_id, cap) do
+    Enum.find_value(cap.links || [], fn link ->
+      did = link[:did] || link["did"]
+
+      case is_binary(did) && ConcreteRuntime.InfoObjects.get(actor_id, did) do
+        {:ok, %{content: text}} when is_binary(text) and text != "" -> text
+        _ -> nil
+      end
+    end) || cap.payload["resource"]
+  end
+
+  defp menu_layout do
+    %{
+      "locked" => true,
+      "nodes" => [%{"id" => "menu", "type" => "note", "title" => "Menu", "x" => 40, "y" => 20}]
+    }
+  end
+
+  defp discovery_layout do
+    %{
+      "locked" => true,
+      "nodes" => [
+        %{"id" => "mesh", "type" => "note", "title" => "Discovery", "x" => 40, "y" => 20}
+      ]
+    }
   end
 
   defp mint_named_leaf(actor_id, text, did, everyone) do

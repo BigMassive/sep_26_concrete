@@ -106,7 +106,8 @@ func _helen_genesis() -> String:
 		return "pin_field_missing"
 	var user := str(console._graph_text("username"))
 	var pk := str(console._graph_text("public_key"))
-	if user != "Helen" or pk != "mldsa87:paper-helen":
+	var helen_pk := _paper_field("Helen", "public_key", "mldsa87:paper-helen")
+	if user != "Helen" or pk != helen_pk:
 		return "populate_not_helen"
 	(pin_edit as LineEdit).text = _pin
 	(pin_edit as LineEdit).text_changed.emit(_pin)
@@ -128,6 +129,22 @@ func _wait_genesis() -> String:
 	return "genesis_timeout"
 
 
+func _paper_field(person: String, field: String, fallback: String) -> String:
+	var path := OS.get_environment("CONCRETE_PAPERS_FILE")
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return fallback
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return fallback
+	var rec = parsed.get(person, {})
+	if typeof(rec) != TYPE_DICTIONARY:
+		return fallback
+	var value := str(rec.get(field, ""))
+	if value.is_empty():
+		return fallback
+	return value
+
+
 func _helen_login() -> String:
 	var err := await _sit_named("Helen")
 	if not err.is_empty():
@@ -143,7 +160,7 @@ func _helen_login() -> String:
 	var pin := fields.get("LoginPin") as LineEdit
 	if user == null or key == null or pin == null:
 		return "login_fields_missing"
-	if user.text != "Helen" or key.text != "paper-helen-sk":
+	if user.text != "Helen" or key.text != _paper_field("Helen", "seed_hex", "paper-helen-sk"):
 		return "login_not_helen"
 	pin.text = _pin
 	pin.text_changed.emit(_pin)
@@ -272,7 +289,7 @@ func _alice_login() -> String:
 	var pin := fields.get("LoginPin") as LineEdit
 	if user == null or key == null or pin == null:
 		return "login_fields_missing"
-	if user.text != "Alice" or key.text != "paper-alice-sk":
+	if user.text != "Alice" or key.text != _paper_field("Alice", "seed_hex", "paper-alice-sk"):
 		return "login_not_alice"
 	pin.text = _alice_pin
 	pin.text_changed.emit(_alice_pin)

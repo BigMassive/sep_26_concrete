@@ -80,12 +80,19 @@ defmodule ConcreteRuntime.BeatTest do
     ids = Enum.map(json(listed)["workspaces"], & &1["id"])
     assert "w1" in ids
     assert "w2" in ids
+    assert "discovery" in ids
     refute "w0" in ids
+    refute "menu" in ids
+
+    helen_d4 =
+      json_get("/v1/data_object?principal_id=#{enc(helen.public_key)}&did=#{enc(g["d4_did"])}")
+
+    assert helen_d4.status == 200
+    assert json(helen_d4)["marker"] == true
+    refute Map.has_key?(json(helen_d4), "payload")
 
     introduced =
-      json_post("/v1/workspaces/run", %{
-        "principal_id" => helen.public_key,
-        "id" => "w1",
+      enact(helen.public_key, "w1", %{
         "username" => alice.username,
         "public_key" => alice.public_key
       })
@@ -148,6 +155,16 @@ defmodule ConcreteRuntime.BeatTest do
       })
 
     assert alice_w1.status == 403
+    assert json(alice_w1)["error"] == "signature_required"
+
+    alice_w1_signed =
+      enact(alice.public_key, "w1", %{
+        "username" => "Mallory",
+        "public_key" => "mldsa87:mallory"
+      })
+
+    assert alice_w1_signed.status == 403
+    assert json(alice_w1_signed)["error"] == "capability_denied"
 
     # 6. Discovery from D5[Alice]: G present, D4 marker only
     disc1 = json_get("/v1/discovery?principal_id=#{enc(alice.public_key)}")
@@ -173,8 +190,7 @@ defmodule ConcreteRuntime.BeatTest do
 
     # 7. W2 authors info, auto-links D5; discovery shows it
     written =
-      json_post("/v1/workspaces/run", %{
-        "principal_id" => alice.public_key,
+      enact(alice.public_key, "w2", %{
         "id" => "w2",
         "text" => "Hello from Alice",
         "readers" => ["Helen", "Alice"],
@@ -195,6 +211,25 @@ defmodule ConcreteRuntime.BeatTest do
     info_node = Enum.find(json(disc2)["nodes"], &(&1["did"] == info["did"]))
     assert info_node["kind"] == "info"
     assert info_node["marker"] == false
+  end
+
+  defp enact(principal, id, extra) do
+    nonce = json(json_get("/v1/session"))["nonce"]
+
+    sig =
+      ConcreteRuntime.TestEnactSigner.sign(
+        principal,
+        ConcreteRuntime.EnactSignature.message(principal, id, nonce),
+        nil
+      )
+
+    json_post(
+      "/v1/workspaces/run",
+      Map.merge(
+        %{"principal_id" => principal, "id" => id, "nonce" => nonce, "signature" => sig},
+        extra
+      )
+    )
   end
 
   defp json_get(path) do

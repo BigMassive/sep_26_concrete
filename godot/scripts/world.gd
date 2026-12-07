@@ -1018,14 +1018,28 @@ func _on_generate_persona(raw: String) -> void:
 		_persona_name_edit.text = ""
 
 
+func _issued_paper(name: String) -> Dictionary:
+	var path := OS.get_environment("CONCRETE_PAPERS_FILE")
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return {}
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {}
+	var rec = parsed.get(name, {})
+	if typeof(rec) == TYPE_DICTIONARY:
+		return rec
+	return {}
+
+
 func _ensure_persona(name: String) -> void:
 	if not _persona_named(name).is_empty():
 		return
 	var slug := _persona_slug(name)
+	var issued := _issued_paper(name)
 	var rec := {
 		"name": name,
-		"public_key": "mldsa87:paper-%s" % slug,
-		"private_key": "paper-%s-sk" % slug,
+		"public_key": str(issued.get("public_key", "mldsa87:paper-%s" % slug)),
+		"private_key": str(issued.get("seed_hex", "paper-%s-sk" % slug)),
 		"paper_id": "paper-%s" % slug,
 	}
 	personas.append(rec)
