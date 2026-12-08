@@ -35,5 +35,6 @@ Suggested template:
 | [0014](0014-type-citation-and-foundation.md) | A content blob cites its type; the walk ends at a foundation | accepted |
 | [0015](0015-lab-checkpoint-and-capability-objects.md) | Lab checkpoint, then capability objects, then the directories | accepted |
 | [0016](0016-capabilities-gate-workspace-and-discovery.md) | Capabilities gate the menu, and a run is signed | accepted |
+| [0017](0017-ipld-content-and-nested-readerships.md) | IPLD content, a prolly snapshot, and nested readerships | proposed |
 
 Further open questions are listed in [03-architecture.md](../03-architecture.md).

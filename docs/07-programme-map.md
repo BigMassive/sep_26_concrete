@@ -87,7 +87,7 @@ For every task / storage / state change, three devices:
 
 ## Data and information
 
-- Both held on **IPFS** (AES-256-GCM, split across DAG blocks as needed).
+- Both held on **IPFS** (AES-256-GCM, split across DAG blocks as needed). [ADR 0017](decisions/0017-ipld-content-and-nested-readerships.md) proposes IPLD, with DAG-CBOR as the codec, a prolly tree as the snapshot under the commit, and one K_DAG per named object so a tighter sentence does not share the looser document's key. The running bytes are still the JSON commit of [ADR 0011](decisions/0011-wendy-link-objects.md). Whether encryption inside one key is deterministic is open.
 - Naming: prefer **DID** (including an identifier for **this CoT’s IOTA**); **DIDs from the start** in this prototype ([ADR 0002](decisions/0002-ipfs-iota-did.md)) — not IINL-first.
 - Lab stand-ins: **stock IPFS** + **stock IOTA** over **TCP/IP** now; **RINA overlay later** in this same prototype (ADR 0002).
 - If auditor wrap is added later: **C_aud** and **ML-KEM-1024** under auditor pubkey so auditor can recover **K_DAG**.
@@ -112,6 +112,7 @@ Residue from Mar_25 Godot lab + site — keep **structure**, not the falsity har
 - First-class object, not an inline hyperlink.
 - Bidirectional bookkeeping when relating A↔B: both ends take the background entry, or the link is rolled back.
 - Read and write are the information read tree and write tree ([ADR 0011](decisions/0011-wendy-link-objects.md)).
+- [ADR 0017](decisions/0017-ipld-content-and-nested-readerships.md) proposes an optional point on an end (a path, a chunk CID, a part id) and, for nested readerships, a background entry on the tighter side only. A range locator is later. Several point links name a passage until then. The code still follows ADR 0011.
 
 ## Explicitly deferred for this repo
 
