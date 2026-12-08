@@ -23,14 +23,18 @@ defmodule ConcreteRuntime.TestKit do
             {{:error, :injected_failure}, Map.delete(s, :succeeds_left)}
 
           n when is_integer(n) and n > 0 ->
-            cid = "bafy" <> Integer.to_string(System.unique_integer([:positive]))
+            cid = cid_for(map)
             {{:ok, cid}, %{s | blobs: Map.put(s.blobs, cid, map), succeeds_left: n - 1}}
 
           _ ->
-            cid = "bafy" <> Integer.to_string(System.unique_integer([:positive]))
+            cid = cid_for(map)
             {{:ok, cid}, %{s | blobs: Map.put(s.blobs, cid, map)}}
         end
       end)
+    end
+
+    defp cid_for(map) do
+      "bafy" <> Base.encode16(:crypto.hash(:sha256, Jason.encode!(map)), case: :lower)
     end
 
     def cat_json(cid) do

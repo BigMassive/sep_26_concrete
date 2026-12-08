@@ -849,23 +849,13 @@ defmodule ConcreteRuntime.DataObjects do
   end
 
   defp dump_entries(entries) do
-    Enum.map(entries, fn entry ->
-      %{
-        "wendy" => entry.wendy,
-        "ends" =>
-          Enum.map(entry.ends, fn ending -> %{"did" => ending.did, "cid" => ending.cid} end)
-      }
-    end)
+    Enum.map(entries, &ConcreteRuntime.Commit.dump_entry/1)
   end
 
   defp load_entries(entries) do
-    Enum.map(entries, fn entry ->
-      %{
-        wendy: entry["wendy"],
-        ends:
-          Enum.map(entry["ends"] || [], fn ending -> %{did: ending["did"], cid: ending["cid"]} end)
-      }
-    end)
+    entries
+    |> Enum.map(&ConcreteRuntime.Commit.load_entry/1)
+    |> Enum.reject(&is_nil/1)
   end
 
   defp short_id do

@@ -69,7 +69,7 @@ Record choices under `docs/decisions/` before coding:
 - [x] Issuance paper is inventory. W0 and login bind a principal ([ADR 0012](decisions/0012-issuance-is-inventory.md)).
 - [x] User cryptographic identity → **external FIPS 202 seed; HKDF/ML-DSA-87; pubkey as principal truth; `{pubkey, username}` as IPFS data + `did:iota`; bootstrap cap gates access** ([ADR 0008](decisions/0008-user-crypto-identity.md) accepted; stages 1–4 in lab; signatures/vault later)
 - [x] Shared commit for data and information; Wendy-link objects; read/write entries; pinned end commit → [ADR 0011](decisions/0011-wendy-link-objects.md)
-- [ ] IPLD as the content codec, a prolly tree under the commit, an optional point on a Wendy-link end, and one root per nested readership. A range locator waits. The running slice stays ADR 0011. [ADR 0017](decisions/0017-ipld-content-and-nested-readerships.md)
+- [x] A prolly map under the commit, an optional point on a Wendy-link end, one root per nested readership, and one lab K_DAG per readership name. The bytes are still JSON. DAG-CBOR, Graphsync, and a range locator wait. [ADR 0017](decisions/0017-ipld-content-and-nested-readerships.md)
 - [ ] Exact OTP process layout (index vs GenServer after 0007 D)
 - [ ] Bootstrap capability wire format when grants move on-ledger. A grant from one user to another is a CONCRETE object, and data holder lists fold into it. [ADR 0014](decisions/0014-type-citation-and-foundation.md) records the citation that object will carry. A content blob carries `describes`. The foundation’s first commit is the one new blob with no citation. ADR 0005 and ADR 0007 stay in force until the grant record exists.
 - [ ] Typed Identity client from BEAM (harness CLI/PTB remains until this pays rent)

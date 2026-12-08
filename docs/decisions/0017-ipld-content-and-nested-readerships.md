@@ -1,7 +1,8 @@
 # ADR 0017: IPLD content, a prolly snapshot, and nested readerships
 
-- Status: **proposed**
+- Status: **accepted**
 - Date: 2026-12-08
+- Revised: 2026-12-08. The lab stores an optional point, a prolly map of JSON nodes under the content link, a one-way background entry for a nested pair, and a per-name K_DAG whose IV is an HMAC of the plaintext. DAG-CBOR, Graphsync, and a range locator are still later. The default relate still writes both ends.
 - Relates: [ADR 0011](0011-wendy-link-objects.md) (the running commit and the Wendy-link written on both ends), [ADR 0014](0014-type-citation-and-foundation.md) (`describes`, the foundation), [ADR 0016](0016-capabilities-gate-workspace-and-discovery.md) (the nonce on a signed run)
 
 ## Context
@@ -10,7 +11,7 @@ A commit is one JSON blob for its content. A Wendy-link end is `{DID, commit CID
 
 The circle needs a content model that can name a part, a history that a citation can still pin, and a way to show a tighter wording to a smaller readership without telling the wider audience that the tighter wording exists. Several histories were compared. They do not agree on one object that should replace the commit.
 
-[ADR 0011](0011-wendy-link-objects.md) still describes the running slice. This record is the direction. It is expected that the snapshot layout, and the history of a collaborative type, will move later. The frame below is the part to keep while they move.
+[ADR 0011](0011-wendy-link-objects.md) remains the default: a link with no point, written on both ends. This record is the content shape the lab now stores, and the snapshot layout and the history of a collaborative type may still move later. The frame below is the part to keep while they move.
 
 ## Decision
 
@@ -67,7 +68,7 @@ One information commit has one read tree, so the two wordings are two objects. O
 
 The link is recorded on the tighter side only. Its read list is the tighter readership. Its key is the tighter object's key. The looser root, the looser part, and discovery do not name the tighter CID. A named CID leaks existence even when the bytes are ciphertext. Creating the tie needs write on the tighter root and read of the looser part. It does not write a background entry on the looser object.
 
-[ADR 0011](0011-wendy-link-objects.md) still writes the entry on every end, and a link that touches early data still puts `everyone` on its read tree. That remains the running rule until this shape is built. A range locator, when it comes, would still sit inside one object's read list. It would not be an access boundary.
+[ADR 0011](0011-wendy-link-objects.md) still writes the entry on every end when the caller does not ask for one side, and a link that touches early data still puts `everyone` on its read tree. A nested pair asks for the tighter side only. A range locator, when it comes, would still sit inside one object's read list. It would not be an access boundary.
 
 ### One key per named object
 
@@ -106,7 +107,9 @@ One JSON blob plus a path cannot give one span its own key. A hand-built tree of
 
 ## Consequences
 
-- The vocabulary keeps the running meaning until the code grows a point. [ADR 0011](0011-wendy-link-objects.md) is not rewritten in advance.
-- Building this is a later change: the codec, the prolly root under the content link, the optional point on an end, the one-way background entry for a nested pair, and a key per named object.
-- A passage is several point links. A range locator is paper until a type needs one end to name a span.
-- Helen–Alice and the block mint are unchanged by this record.
+- A Wendy-link end may carry a point: `part_id`, `chunk`, `path`, and a `position` only together with a chunk. An omitted point is the whole commit. `relate` still writes the background entry on both ends unless `background: :left` or `:right`.
+- `Readership.overlay` builds the two prolly roots, seals each under its own key, and links each tighter part one way. A passage is those links. The looser read list includes the tighter readers.
+- The lab codec is still JSON. The maps are the IPLD model. DAG-CBOR is the codec still to swap in. `Selector` walks one path. `IpldPatch` applies one ordered patch and does not write the commit. Neither is Graphsync.
+- The prolly boundary and the leaf size of four are lab parameters. The HMAC-derived IV is the lab stand-in for deterministic encryption inside one key. Both may change.
+- A range, a set, or a subgraph locator stays paper. Helen–Alice and the block mint are unchanged.
+- [ADR 0011](0011-wendy-link-objects.md) still describes a link with no point and a background entry on every end. That remains the default.

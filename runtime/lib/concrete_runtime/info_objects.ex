@@ -428,7 +428,7 @@ defmodule ConcreteRuntime.InfoObjects do
          :ok <- ConcreteRuntime.AccessEntries.validate(write_entries),
          {:ok, head_cid} <-
            ConcreteRuntime.Commit.write(ipfs(),
-             content: ConcreteRuntime.Commit.info_content(content),
+             content: content_blob(content, opts),
              links: [],
              read: read_entries,
              write: write_entries,
@@ -603,6 +603,7 @@ defmodule ConcreteRuntime.InfoObjects do
          head_cid: head_cid,
          did_doc_cid: Map.get(obj, :did_doc_cid),
          content: text,
+         prolly: prolly_view(loaded.content),
          title: ConcreteRuntime.Commit.title_from_text(text),
          parent_cid: loaded.parent_cid,
          created_at: Map.get(obj, :created_at),
@@ -902,30 +903,29 @@ defmodule ConcreteRuntime.InfoObjects do
       ConcreteRuntime.AccessEntries.allows?(Map.get(obj, :write_entries) || [], actor_id)
   end
 
+  defp content_blob(content, opts) when is_binary(content) do
+    case Keyword.get(opts, :prolly) do
+      spec when is_map(spec) ->
+        ConcreteRuntime.Commit.prolly_content(spec, describes: Keyword.get(opts, :describes))
+
+      _ ->
+        ConcreteRuntime.Commit.info_content(content, describes: Keyword.get(opts, :describes))
+    end
+  end
+
+  defp prolly_view(%{"kind" => "prolly", "root" => root} = blob) when is_binary(root) do
+    %{root: root, sealed: blob["sealed"] == true, key_name: blob["key_name"]}
+  end
+
+  defp prolly_view(_), do: nil
+
   defp dump_entries(entries) do
-    Enum.map(entries, fn entry ->
-      %{
-        "wendy" => entry.wendy,
-        "ends" =>
-          Enum.map(entry.ends, fn ending -> %{"did" => ending.did, "cid" => ending.cid} end)
-      }
-    end)
+    Enum.map(entries, &ConcreteRuntime.Commit.dump_entry/1)
   end
 
   defp load_entries(entries) do
-    Enum.map(entries, fn
-      %{"wendy" => wendy} = entry ->
-        %{
-          wendy: wendy,
-          ends:
-            Enum.map(entry["ends"] || [], fn ending ->
-              %{did: ending["did"], cid: ending["cid"]}
-            end)
-        }
-
-      _ ->
-        nil
-    end)
+    entries
+    |> Enum.map(&ConcreteRuntime.Commit.load_entry/1)
     |> Enum.reject(&is_nil/1)
   end
 

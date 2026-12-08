@@ -62,9 +62,13 @@ defmodule ConcreteRuntime.Discovery do
           kind: "wendy-link",
           version_distance: version_distance(ending.did, ending.cid)
         }
+        |> put_point(Map.get(ending, :point))
       end)
     end)
   end
+
+  defp put_point(edge, nil), do: edge
+  defp put_point(edge, point), do: Map.put(edge, :point, point)
 
   defp neighbour_dids(entries) do
     Enum.flat_map(entries, fn entry ->

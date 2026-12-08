@@ -17,7 +17,10 @@ defmodule ConcreteRuntime.WendyLinks do
 
       case create_w(actor_id, text, everyone) do
         {:ok, w} ->
-          entry = %{wendy: w.did, ends: [%{did: end_did, cid: pinned}]}
+          entry = %{
+            wendy: w.did,
+            ends: [end_map(end_did, pinned, Keyword.get(opts, :points, %{}))]
+          }
 
           case fasten(actor_id, w, entry, [{end_did, snap}]) do
             :ok -> {:ok, w}
@@ -58,6 +61,8 @@ defmodule ConcreteRuntime.WendyLinks do
   def relate(actor_id, left_did, right_did, opts \\ [])
       when is_binary(left_did) and is_binary(right_did) do
     everyone = Keyword.get(opts, :everyone, false)
+    points = Keyword.get(opts, :points, %{})
+    background = Keyword.get(opts, :background, :both)
 
     with :ok <- precheck(actor_id, left_did),
          :ok <- precheck(actor_id, right_did),
@@ -70,10 +75,15 @@ defmodule ConcreteRuntime.WendyLinks do
         {:ok, w} ->
           entry = %{
             wendy: w.did,
-            ends: [%{did: left_did, cid: left_pin}, %{did: right_did, cid: right_pin}]
+            ends: [
+              end_map(left_did, left_pin, points),
+              end_map(right_did, right_pin, points)
+            ]
           }
 
-          case fasten(actor_id, w, entry, [{left_did, left_snap}, {right_did, right_snap}]) do
+          snaps = background_snaps(background, left_did, left_snap, right_did, right_snap)
+
+          case fasten(actor_id, w, entry, snaps, background) do
             :ok -> {:ok, w}
             {:error, reason} -> {:error, reason}
           end
@@ -104,12 +114,12 @@ defmodule ConcreteRuntime.WendyLinks do
     )
   end
 
-  defp fasten(actor_id, w, entry, snaps) do
+  defp fasten(actor_id, w, entry, snaps, background \\ :both) do
     ConcreteRuntime.Progress.note("Saving link")
 
     with {:ok, foreground} <-
            ConcreteRuntime.InfoObjects.stage_replace_links(actor_id, w.did, [entry]),
-         {:ok, ends} <- stage_ends(actor_id, entry),
+         {:ok, ends} <- stage_ends(actor_id, entry, background),
          :ok <- push_chain([foreground | ends]),
          :ok <- store_plan(foreground),
          :ok <- store_plans(ends) do
@@ -127,8 +137,8 @@ defmodule ConcreteRuntime.WendyLinks do
     end
   end
 
-  defp stage_ends(actor_id, entry) do
-    Enum.reduce_while(entry.ends, {:ok, []}, fn ending, {:ok, plans} ->
+  defp stage_ends(actor_id, entry, background) do
+    Enum.reduce_while(background_ends(entry, background), {:ok, []}, fn ending, {:ok, plans} ->
       case stage_end(actor_id, ending.did, entry) do
         {:ok, plan} -> {:cont, {:ok, plans ++ [plan]}}
         {:error, reason} -> {:halt, {:error, {:link_refused, ending.did, reason}}}
@@ -192,6 +202,31 @@ defmodule ConcreteRuntime.WendyLinks do
       {:error, reason} -> {:error, reason}
     end
   end
+
+  defp end_map(did, cid, points) do
+    base = %{did: did, cid: cid}
+
+    case point_for(points, did) do
+      nil -> base
+      point -> Map.put(base, :point, point)
+    end
+  end
+
+  defp point_for(points, did) when is_map(points), do: Map.get(points, did)
+  defp point_for(_, _), do: nil
+
+  defp background_ends(entry, :left), do: Enum.take(entry.ends, 1)
+  defp background_ends(entry, :right), do: Enum.take(entry.ends, -1)
+  defp background_ends(entry, _), do: entry.ends
+
+  defp background_snaps(:left, left_did, left_snap, _right_did, _right_snap),
+    do: [{left_did, left_snap}]
+
+  defp background_snaps(:right, _left_did, _left_snap, right_did, right_snap),
+    do: [{right_did, right_snap}]
+
+  defp background_snaps(_, left_did, left_snap, right_did, right_snap),
+    do: [{left_did, left_snap}, {right_did, right_snap}]
 
   defp precheck(actor_id, did) do
     cond do

@@ -97,6 +97,49 @@ defmodule ConcreteRuntime.Commit do
   end
 
   @doc """
+  Content blob whose bytes are a prolly root. `describes` stays on this blob.
+  `key_name` names the K_DAG. The key itself is not stored.
+  """
+  def prolly_content(%{root: root} = spec, opts \\ []) when is_binary(root) and is_list(opts) do
+    %{
+      "type" => "ConcreteContentBlob",
+      "kind" => "prolly",
+      "root" => root,
+      "sealed" => Map.get(spec, :sealed, false),
+      "key_name" => Map.get(spec, :key_name)
+    }
+    |> put_describes(Keyword.get(opts, :describes))
+  end
+
+  def dump_entry(%{wendy: wendy, ends: ends}) do
+    %{"wendy" => wendy, "ends" => Enum.map(ends, &dump_ending/1)}
+  end
+
+  def load_entry(%{"wendy" => wendy} = entry) do
+    %{wendy: wendy, ends: Enum.map(entry["ends"] || [], &load_ending/1)}
+  end
+
+  def load_entry(_), do: nil
+
+  def dump_ending(%{did: did, cid: cid} = ending) do
+    case point_dump(Map.get(ending, :point)) do
+      nil -> %{"did" => did, "cid" => cid}
+      point -> %{"did" => did, "cid" => cid, "point" => point}
+    end
+  end
+
+  def load_ending(%{"did" => did, "cid" => cid} = ending) do
+    base = %{did: did, cid: cid}
+
+    case point_load(ending["point"]) do
+      nil -> base
+      point -> Map.put(base, :point, point)
+    end
+  end
+
+  def load_ending(_), do: nil
+
+  @doc """
   The `{DID, commit CID}` pair a content blob or a foundation triple cites.
   """
   def citation(%{"did" => did, "cid" => cid}) when is_binary(did) and is_binary(cid),
@@ -201,19 +244,7 @@ defmodule ConcreteRuntime.Commit do
   defp describes_value(_), do: nil
 
   defp links_blob(entries) do
-    %{
-      "type" => "ConcreteLinksBlob",
-      "entries" =>
-        Enum.map(entries, fn entry ->
-          %{
-            "wendy" => entry.wendy,
-            "ends" =>
-              Enum.map(entry.ends, fn ending ->
-                %{"did" => ending.did, "cid" => ending.cid}
-              end)
-          }
-        end)
-    }
+    %{"type" => "ConcreteLinksBlob", "entries" => Enum.map(entries, &dump_entry/1)}
   end
 
   defp cat_branch(ipfs, tree_cid) when is_binary(tree_cid) do
@@ -234,14 +265,58 @@ defmodule ConcreteRuntime.Commit do
   end
 
   defp decode_links(entries) do
-    Enum.map(entries, fn entry ->
-      %{
-        wendy: entry["wendy"],
-        ends:
-          Enum.map(entry["ends"] || [], fn ending ->
-            %{did: ending["did"], cid: ending["cid"]}
-          end)
-      }
-    end)
+    entries
+    |> Enum.map(&load_entry/1)
+    |> Enum.reject(&is_nil/1)
   end
+
+  defp point_dump(nil), do: nil
+
+  defp point_dump(point) when is_map(point) do
+    dumped =
+      %{}
+      |> put_point_bin("part_id", point_field(point, :part_id))
+      |> put_point_bin("chunk", point_field(point, :chunk))
+      |> put_point_bin("path", point_field(point, :path))
+      |> put_point_position(point_field(point, :position), point_field(point, :chunk))
+
+    if dumped == %{}, do: nil, else: dumped
+  end
+
+  defp point_dump(_), do: nil
+
+  defp point_load(nil), do: nil
+
+  defp point_load(point) when is_map(point) do
+    loaded =
+      %{}
+      |> put_point_atom(:part_id, point["part_id"])
+      |> put_point_atom(:chunk, point["chunk"])
+      |> put_point_atom(:path, point["path"])
+      |> put_point_atom_position(point["position"], point["chunk"])
+
+    if loaded == %{}, do: nil, else: loaded
+  end
+
+  defp point_load(_), do: nil
+
+  defp point_field(point, key), do: Map.get(point, key) || Map.get(point, Atom.to_string(key))
+
+  defp put_point_bin(map, _key, value) when not is_binary(value) or value == "", do: map
+  defp put_point_bin(map, key, value), do: Map.put(map, key, value)
+
+  defp put_point_position(map, position, chunk)
+       when is_integer(position) and position >= 0 and is_binary(chunk) and chunk != "",
+       do: Map.put(map, "position", position)
+
+  defp put_point_position(map, _, _), do: map
+
+  defp put_point_atom(map, _key, value) when not is_binary(value) or value == "", do: map
+  defp put_point_atom(map, key, value), do: Map.put(map, key, value)
+
+  defp put_point_atom_position(map, position, chunk)
+       when is_integer(position) and position >= 0 and is_binary(chunk) and chunk != "",
+       do: Map.put(map, :position, position)
+
+  defp put_point_atom_position(map, _, _), do: map
 end
